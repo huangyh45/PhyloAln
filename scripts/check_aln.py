@@ -17,12 +17,17 @@ def read_fasta(fasta):
 			seqs[seqid] += line.upper()
 	return seqs
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-    print("Usage: {} input_dir output_dir(default='none') aver_freq_per_site(default=0.75) gap_symbol(default='-') start_end_no_gap_number(>=1)_or_percent(<1)(default=0.6) fasta_suffix(default='.fa')".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} input_dir [output_dir [frequency [gap [non_gap [suffix]]]]]
+Flag sequences below the minimum mean site frequency. Omit output_dir or
+use none for a report only. A directory receives the unflagged sequences.
+The first and last columns meeting the non_gap minimum bound the region
+checked. Use a fraction below 1 or a count of 1 or more.
+Defaults are none, 0.75, -, 0.6 and .fa."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+    print(USAGE)
     sys.exit(0)
-if len(sys.argv) < 2:
-    print("Error: options < 1!\nUsage: {} input_dir output_dir(default='none') aver_freq_per_site(default=0.75) gap_symbol(default='-') start_end_no_gap_number(>=1)_or_percent(<1)(default=0.6) fasta_suffix(default='.fa')".format(sys.argv[0]))
-    sys.exit(1)
+
 outdir = None
 if len(sys.argv) > 2:
 	if sys.argv[2].lower() != 'none':

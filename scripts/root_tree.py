@@ -5,11 +5,15 @@ import sys
 import os
 from ete3 import Tree
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-	print("Usage: {} input.nwk output.nwk outgroup/outgroups(default=the midpoint outgroup, separated by comma)".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} input.nwk output.nwk [outgroup]
+Root a Newick tree at the midpoint by default. Supply a leaf name or a
+comma-separated list of leaves to root on their common ancestor."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+	print(USAGE)
 	sys.exit(0)
 if len(sys.argv) < 3:
-	print("Error: options < 2!\nUsage: {} input.nwk output.nwk outgroup/outgroups(default=the midpoint outgroup, separated by comma)".format(sys.argv[0]))
+	print("Error: options < 2!\n" + USAGE)
 	sys.exit(1)
 
 tree = Tree(sys.argv[1])

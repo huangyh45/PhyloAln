@@ -4,12 +4,19 @@
 import os
 import sys
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-    print("Usage: {} input_dir selected_species_or_sequences(separated by comma) output_dir fasta_suffix(default='.fa') separate_symbol(default='.') if_list_for_exclusion(default=no)".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} input_dir names output_dir [suffix [separator [exclude]]]
+Supply comma-separated species names or sequence IDs. Each name matches
+a full ID or an ID starting with the name followed by the separator.
+Defaults are .fa and . for the suffix and separator. Omit the last argument
+to keep matches. Supply yes to exclude them."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+    print(USAGE)
     sys.exit(0)
-if len(sys.argv) <= 3:
-    print("Error: options < 3!\nUsage: {} input_dir selected_species_or_sequences(separated by comma) output_dir fasta_suffix(default='.fa') separate_symbol(default='.') if_list_for_exclusion(default=no)".format(sys.argv[0]))
+if len(sys.argv) < 4:
+    print("Error: options < 3!\n" + USAGE)
     sys.exit(1)
+
 select_list = sys.argv[2].split(',')
 suffix = '.fa'
 if len(sys.argv) > 4:
@@ -20,7 +27,7 @@ if len(sys.argv) > 5:
 if_select = True
 if len(sys.argv) > 6:
 	if sys.argv[6] == 'no':
-		print("Error: ambiguous option! If you want to select the species or sequences in the list instead of to exclude them, please not input the last option!")
+		print("Error: omit the last argument to keep matches, or use yes to exclude them.")
 		sys.exit(1)
 	if_select = False
 

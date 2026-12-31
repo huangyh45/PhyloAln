@@ -17,12 +17,18 @@ def read_fasta(fasta):
 			seqs[seqid] += line
 	return seqs
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-    print("Usage: {} input_dir output_dir unknown_symbol(default='X') known_number(>=1)_or_percent(<1)_for_columns(default=0.5) known_number(>=1)_or_percent(<1)_for_rows(default=0) fasta_suffix(default='.fa')".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} input_dir output_dir [unknown [columns [rows [suffix]]]]
+Trim columns first and then rows by the minimum number of known sites.
+Use a fraction below 1, a count of 1 or more, or 0 to disable a threshold.
+Defaults are X, 0.5, 0 and .fa. Only the specified symbol counts as unknown."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+    print(USAGE)
     sys.exit(0)
 if len(sys.argv) < 3:
-    print("Error: options < 2!\nUsage: {} input_dir output_dir unknown_symbol(default='X') known_number(>=1)_or_percent(<1)_for_columns(default=0.5) known_number(>=1)_or_percent(<1)_for_rows(default=0) fasta_suffix(default='.fa')".format(sys.argv[0]))
+    print("Error: options < 2!\n" + USAGE)
     sys.exit(1)
+
 unknow = 'X'
 if len(sys.argv) > 3:
 	unknow = sys.argv[3]

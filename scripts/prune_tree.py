@@ -5,11 +5,16 @@ import sys
 import os
 from ete3 import Tree
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-	print("Usage: {} input.nwk output.nwk seq/seqs(separated by comma)_in_clade1_for_deletion( seq/seqs_in_clade2_for_deletion ...)".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} input.nwk output.nwk clade1 [clade2 ...]
+Remove one or more clades from a Newick tree. Give a leaf name to remove
+one leaf or comma-separated names to remove the entire clade rooted at
+their common ancestor."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+	print(USAGE)
 	sys.exit(0)
 if len(sys.argv) < 4:
-	print("Error: options < 3!\nUsage: {} input.nwk output.nwk seq/seqs(separated by comma)_in_clade1_for_deletion( seq/seqs_in_clade2_for_deletion ...)".format(sys.argv[0]))
+	print("Error: options < 3!\n" + USAGE)
 	sys.exit(1)
 
 tree = Tree(sys.argv[1])

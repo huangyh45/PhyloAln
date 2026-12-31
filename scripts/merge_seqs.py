@@ -4,11 +4,16 @@
 import os
 import sys
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-    print("Usage: {} output_dir PhyloAln_dir1 PhyloAln_dir2 (PhyloAln_dir3 ...)".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} output_dir PhyloAln_dir1 [PhyloAln_dir2 ...]
+Merge .fa files from one or more runs with the same reference alignments.
+Use a new output directory. The first run determines which of nt_out and
+aa_out to merge. Later records replace earlier ones with the same ID."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+    print(USAGE)
     sys.exit(0)
 if len(sys.argv) < 3:
-    print("Error: options < 2!\nUsage: {} output_dir PhyloAln_dir1 PhyloAln_dir2 (PhyloAln_dir3 ...)".format(sys.argv[0]))
+    print("Error: options < 2!\n" + USAGE)
     sys.exit(1)
 
 os.mkdir(sys.argv[1])

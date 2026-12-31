@@ -36,12 +36,18 @@ def read_fasta(fasta, target, sep='.', select_list=None):
 	# input()
 	return seqstr, seqs
 
-if len(sys.argv) == 1 or sys.argv[1] == '-h':
-    print("Usage: {} reference_dir:ref_species_or_seq_name target_dir:target_species_or_seq_name output_tsv unknown_symbol(default='N') separate(default='.') fasta_suffix(default='.fa') selected_species_or_sequences(separated by comma)".format(sys.argv[0]))
+USAGE = f"""Usage: {sys.argv[0]} reference_dir:ref_name target_dir:target_name output_tsv [unknown [separator [suffix [names]]]]
+Compare completeness and percent identity for a species or sequence ID in
+each directory. Defaults are N, . and .fa. Optionally give comma-separated
+species names or sequence IDs shared by both alignments to match columns."""
+
+if len(sys.argv) == 1 or sys.argv[1] in ('-h', '--help'):
+    print(USAGE)
     sys.exit(0)
-if len(sys.argv) <= 3:
-    print("Error: options < 3!\nUsage: {} reference_dir:ref_species_or_seq_name target_dir:target_species_or_seq_name output_tsv unknown_symbol(default='N') separate(default='.') fasta_suffix(default='.fa') selected_species_or_sequences(separated by comma)".format(sys.argv[0]))
+if len(sys.argv) < 4:
+    print("Error: options < 3!\n" + USAGE)
     sys.exit(1)
+
 unknow = 'N'
 if len(sys.argv) > 4:
 	unknow = sys.argv[4]
@@ -131,6 +137,6 @@ for filename in files:
 	total_rlen += rlen
 	total_tlen += tlen
 	total_nident += nident
-	outfile.write("{}\t{}\t{}\t{}\t{}\t{}\n".format(filename, rlen, tlen, nident, int(10000*tlen/rlen+0.5)/100, int(10000*nident/tlen+0.5)/100))
-outfile.write("total\t{}\t{}\t{}\t{}\t{}\n".format(total_rlen, total_tlen, total_nident, int(10000*total_tlen/total_rlen+0.5)/100, int(10000*total_nident/total_tlen+0.5)/100))
+	outfile.write("{}\t{}\t{}\t{}\t{}\t{}\n".format(filename, rlen, tlen, nident, int(10000*tlen/rlen+0.5)/100 if rlen else 'NA', int(10000*nident/tlen+0.5)/100 if tlen else 'NA'))
+outfile.write("total\t{}\t{}\t{}\t{}\t{}\n".format(total_rlen, total_tlen, total_nident, int(10000*total_tlen/total_rlen+0.5)/100 if total_rlen else 'NA', int(10000*total_nident/total_tlen+0.5)/100 if total_tlen else 'NA'))
 outfile.close()
