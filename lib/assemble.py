@@ -4,7 +4,19 @@ import sys
 import os
 from copy import deepcopy
 from Bio.Seq import reverse_complement, translate
-import library as lib
+try:
+	import library as lib
+	import read_ids
+except ImportError:
+	import lib.library as lib
+	from lib import read_ids
+
+
+def site_frequency(counts, base):
+	# A retained terminal profile position can lack any covered ingroup
+	# residues. It provides zero support when trimming or extending hits.
+	return counts.get(base, 0) / sum(counts.values()) if counts else 0.0
+
 
 # class to process the information of the read or sequence hits
 class read_hit:
@@ -95,7 +107,7 @@ class read_hit:
 						else:
 							base = seqstr0[int(info[2]) - i - 1]
 					pos = self.qstart - i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						bases.append(base)
@@ -130,7 +142,7 @@ class read_hit:
 						else:
 							base = seqstr0[int(info[3]) + i - 1]
 					pos = self.qend + i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						bases.append(base)
@@ -183,7 +195,7 @@ class read_hit:
 			#print(seqids, info, len(seqstr), seqstr)
 			for i in range(0, len(seqstr), 3):
 				while info[7][pos] == '-':
-					self.seq_comp[int(info[0]) + j] = {1: {'-': self.rep}, 2: {'-': self.rep}, 3: {'-': self.rep}}
+					self.seq_comp[int(info[0]) + j] = {0: {'---': self.rep}, 1: {'-': self.rep}, 2: {'-': self.rep}, 3: {'-': self.rep}}
 					self.base[int(info[0]) + j] = '-'
 					j += 1
 					pos += 1
@@ -196,7 +208,7 @@ class read_hit:
 								else:
 									self.unmap[seqid][SE[1] - i - k] = 1
 				else:
-					self.seq_comp[int(info[0]) + j] = {1: {seqstr[i]: self.rep}, 2: {seqstr[i+1]: self.rep}, 3: {seqstr[i+2]: self.rep}}
+					self.seq_comp[int(info[0]) + j] = {0: {seqstr[i:i+3]: self.rep}, 1: {seqstr[i]: self.rep}, 2: {seqstr[i+1]: self.rep}, 3: {seqstr[i+2]: self.rep}}
 					self.base[int(info[0]) + j] = info[7][pos]
 					j += 1
 				pos += 1
@@ -227,7 +239,7 @@ class read_hit:
 							codon = seqstr0[(3*int(info[2])+int(info[5])-3*i-3):(3*int(info[2])+int(info[5])-3*i)]
 					base = translate(codon, table=gencode)
 					pos = self.qstart - i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						codons.append(codon)
@@ -243,7 +255,7 @@ class read_hit:
 								self.seqids[seqid][i][1] += 3*extend
 					for i in range(1, extend+1):
 						pos = self.qstart - i
-						self.seq_comp[pos] = {1: {codons[i-1][0]: self.rep}, 2: {codons[i-1][1]: self.rep}, 3: {codons[i-1][2]: self.rep}}
+						self.seq_comp[pos] = {0: {codons[i-1]: self.rep}, 1: {codons[i-1][0]: self.rep}, 2: {codons[i-1][1]: self.rep}, 3: {codons[i-1][2]: self.rep}}
 						self.base[pos] = bases[i-1]
 					self.qstart = self.qstart - extend
 					# debug
@@ -277,7 +289,7 @@ class read_hit:
 							codon = seqstr0[(3*int(info[3])+int(info[5])+3*i-3):(3*int(info[3])+int(info[5])+3*i)]
 					base = translate(codon, table=gencode)
 					pos = self.qend + i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						codons.append(codon)
@@ -293,7 +305,7 @@ class read_hit:
 								self.seqids[seqid][i][0] -= 3*extend
 					for i in range(1, extend+1):
 						pos = self.qend + i
-						self.seq_comp[pos] = {1: {codons[i-1][0]: self.rep}, 2: {codons[i-1][1]: self.rep}, 3: {codons[i-1][2]: self.rep}}
+						self.seq_comp[pos] = {0: {codons[i-1]: self.rep}, 1: {codons[i-1][0]: self.rep}, 2: {codons[i-1][1]: self.rep}, 3: {codons[i-1][2]: self.rep}}
 						self.base[pos] = bases[i-1]
 					self.qend = self.qend + extend
 					# debug
@@ -384,7 +396,7 @@ class read_hit:
 						else:
 							base = seqstr0[int(info[2]) - i - 1]
 					pos = int(info[0]) - i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						bases.append(base)
@@ -422,7 +434,7 @@ class read_hit:
 						else:
 							base = seqstr0[int(info[3]) + i - 1]
 					pos = int(info[1]) + i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						bases.append(base)
@@ -480,14 +492,19 @@ class read_hit:
 							seqinfo[seqid][i] = [SEs[i][0]+3*int(info[2])+int(info[5])-3, SEs[i][0]+3*int(info[3])+int(info[5])-1, '+']
 			for i in range(0, len(seqstr), 3):
 				while info[7][pos] == '-':
-					self.seq_comp.setdefault(int(info[0]) + j, {1: {}, 2: {}, 3: {}})
+					self.seq_comp.setdefault(int(info[0]) + j, {0: {}, 1: {}, 2: {}, 3: {}})
+					self.seq_comp[int(info[0]) + j][0].setdefault('---', 0)
+					self.seq_comp[int(info[0]) + j][0]['---'] += repnum
 					for k in [1, 2, 3]:
 						self.seq_comp[int(info[0]) + j][k].setdefault('-', 0)
 						self.seq_comp[int(info[0]) + j][k]['-'] += repnum
 					j += 1
 					pos += 1
 				if info[6][pos] != '-':
-					self.seq_comp.setdefault(int(info[0]) + j, {1: {}, 2: {}, 3: {}})
+					self.seq_comp.setdefault(int(info[0]) + j, {0: {}, 1: {}, 2: {}, 3: {}})
+					codon = seqstr[i:i+3]
+					self.seq_comp[int(info[0]) + j][0].setdefault(codon, 0)
+					self.seq_comp[int(info[0]) + j][0][codon] += repnum
 					for k in [1, 2, 3]:
 						self.seq_comp[int(info[0]) + j][k].setdefault(seqstr[i+k-1], 0)
 						self.seq_comp[int(info[0]) + j][k][seqstr[i+k-1]] += repnum
@@ -520,7 +537,7 @@ class read_hit:
 							codon = seqstr0[(3*int(info[2])+int(info[5])-3*i-3):(3*int(info[2])+int(info[5])-3*i)]
 					base = translate(codon, table=gencode)
 					pos = int(info[0]) - i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						codons.append(codon)
@@ -537,7 +554,9 @@ class read_hit:
 									seqinfo[seqid][i][1] += 3*extend
 					for i in range(1, extend+1):
 						pos = int(info[0]) - i
-						self.seq_comp.setdefault(pos, {1: {}, 2: {}, 3: {}})
+						self.seq_comp.setdefault(pos, {0: {}, 1: {}, 2: {}, 3: {}})
+						self.seq_comp[pos][0].setdefault(codons[i-1], 0)
+						self.seq_comp[pos][0][codons[i-1]] += repnum
 						for k in [1, 2, 3]:
 							self.seq_comp[pos][k].setdefault(codons[i-1][k-1], 0)
 							self.seq_comp[pos][k][codons[i-1][k-1]] += repnum
@@ -574,7 +593,7 @@ class read_hit:
 							codon = seqstr0[(3*int(info[3])+int(info[5])+3*i-3):(3*int(info[3])+int(info[5])+3*i)]
 					base = translate(codon, table=gencode)
 					pos = int(info[1]) + i
-					if site_composition[pos].get(base, 0) / sum(site_composition[pos].values()) < pos_freq:
+					if site_frequency(site_composition[pos], base) < pos_freq:
 						break
 					else:
 						codons.append(codon)
@@ -591,7 +610,9 @@ class read_hit:
 									seqinfo[seqid][i][0] -= 3*extend
 					for i in range(1, extend+1):
 						pos = int(info[1]) + i
-						self.seq_comp.setdefault(pos, {1: {}, 2: {}, 3: {}})
+						self.seq_comp.setdefault(pos, {0: {}, 1: {}, 2: {}, 3: {}})
+						self.seq_comp[pos][0].setdefault(codons[i-1], 0)
+						self.seq_comp[pos][0][codons[i-1]] += repnum
 						for k in [1, 2, 3]:
 							self.seq_comp[pos][k].setdefault(codons[i-1][k-1], 0)
 							self.seq_comp[pos][k][codons[i-1][k-1]] += repnum
@@ -751,7 +772,7 @@ def get_ref_score(refseqs, outgroup=[], ingroup=[], sep='.', unknow='N'):
 					if i >= vrange[0] and i <= vrange[1]:
 						ifvalid[seqid] = True
 						break
-			if ifvalid[seqid]:
+			if ifvalid[seqid] and site_composition[i+1]:
 				outgroup_score[seqid][i+1] = site_composition[i+1].get(seqstr[i], 0)
 				out_scores[seqid].append(outgroup_score[seqid][i+1] / sum(site_composition[i+1].values()))
 	# calculate the average frequency of the outgroups as an alternative outgroup score if all outgroup sequences are unavaliable
@@ -803,7 +824,7 @@ def pretreat_hits(info, site_composition, outgroup_score, no_assemble=False, out
 	while start_trim < trim_pos and i < len(info[9]):
 		if info[8][i] != '-':
 			pos = int(info[2]) + start_trim
-			if site_composition[pos].get(info[9][i], 0) / sum(site_composition[pos].values()) < pos_freq:
+			if site_frequency(site_composition[pos], info[9][i]) < pos_freq:
 				start_trim += 1
 			else:
 				break
@@ -838,7 +859,7 @@ def pretreat_hits(info, site_composition, outgroup_score, no_assemble=False, out
 	while end_trim < trim_pos and i >= 0:
 		if info[8][i] != '-':
 			pos = int(info[3]) - end_trim
-			if site_composition[pos].get(info[9][i], 0) / sum(site_composition[pos].values()) < pos_freq:
+			if site_frequency(site_composition[pos], info[9][i]) < pos_freq:
 				end_trim += 1
 			else:
 				break
@@ -924,8 +945,8 @@ def merge_hits(hit1, hit2, mol_type='dna', split_len=None, fill_gap=False):
 				newhit.seq_comp[j].setdefault(base, 0)
 				newhit.seq_comp[j][base] += count
 		else:
-			newhit.seq_comp.setdefault(j, {1: {}, 2: {}, 3:{}})
-			for k in [1, 2, 3]:
+			newhit.seq_comp.setdefault(j, {0: {}, 1: {}, 2: {}, 3:{}})
+			for k in [0, 1, 2, 3]:
 				for base, count in info[k].items():
 					newhit.seq_comp[j][k].setdefault(base, 0)
 					newhit.seq_comp[j][k][base] += count
@@ -936,7 +957,7 @@ def merge_hits(hit1, hit2, mol_type='dna', split_len=None, fill_gap=False):
 				#newhit.base[i] = '-'
 		else:
 			for i in range(hit1.qend+1, hit2.qstart):
-				newhit.seq_comp[i] = {1: {fill_gap: 1}, 2: {fill_gap: 1}, 3:{fill_gap: 1}}
+				newhit.seq_comp[i] = {0: {fill_gap * 3: 1}, 1: {fill_gap: 1}, 2: {fill_gap: 1}, 3:{fill_gap: 1}}
 				#newhit.base[i] = '-'
 		if newhit.count.get('too much') is None:
 			if newhit.seqids[seqid][-1][2] == '+':
@@ -1269,29 +1290,50 @@ def assemble_on_ref(hits, overlap_len=30, overlap_pident=98, mol_type='dna', spl
 	contigs.sort(key = lambda x : x.qstart)
 	return contigs
 
+# Keep the reference positions that have more than one observed base or codon.
+def collect_strict_conflicts(contig, mol_type):
+	if mol_type == 'dna':
+		return {0: tuple(pos for pos, bases in contig.seq_comp.items() if len(bases) > 1)}
+	components = (1, 2, 3) if mol_type == 'dna_codon' else (0,)
+	return {component: tuple(pos for pos, bases in contig.seq_comp.items() if len(bases[component]) > 1)
+		for component in components}
+
 # convert the assembled contig information into simple sequence information (the most common bases instead of SNPs)
-def simplify_contigs(contigs, mol_type='dna', gencode=1, strict=False):
+def simplify_contigs(contigs, mol_type='dna', gencode=1, strict=False, *, conflicts=None):
+	conflicts = conflicts or {}
 	for i in range(len(contigs)):
 		for j in contigs[i].seq_comp.keys():
 			bases = contigs[i].seq_comp[j]
 			if mol_type == 'dna':
-				if strict and len(bases) > 1:
+				if strict and (len(bases) > 1 or j in conflicts.get(0, ())):
 					contigs[i].seq_comp[j] = {'n': 1}
 					contigs[i].base[j] = 'n'
 				else:
 					base = most_common(bases)
 					contigs[i].seq_comp[j] = {base: 1}
 					contigs[i].base[j] = base
+			elif mol_type != 'dna_codon':
+				codon = 'nnn' if strict and (len(bases[0]) > 1 or j in conflicts.get(0, ())) else most_common(bases[0])
+				base1, base2, base3 = codon
+				if codon == '---':
+					base = '-'
+				else:
+					try:
+						base = translate(codon, table=gencode)
+					except:
+						base = 'X'
+				contigs[i].seq_comp[j] = {0: {codon: 1}, 1: {base1: 1}, 2: {base2: 1}, 3: {base3: 1}}
+				contigs[i].base[j] = base
 			else:
-				if strict and len(bases[1]) > 1:
+				if strict and (len(bases[1]) > 1 or j in conflicts.get(1, ())):
 					base1 = 'n'
 				else:
 					base1 = most_common(bases[1])
-				if strict and len(bases[2]) > 1:
+				if strict and (len(bases[2]) > 1 or j in conflicts.get(2, ())):
 					base2 = 'n'
 				else:
 					base2 = most_common(bases[2])
-				if strict and len(bases[3]) > 1:
+				if strict and (len(bases[3]) > 1 or j in conflicts.get(3, ())):
 					base3 = 'n'
 				else:
 					base3 = most_common(bases[3])
@@ -1617,6 +1659,11 @@ def hit2aln(sp, hits, stat_num, mol_type='dna', gencode=1, no_assemble=False, ov
 				for seqid in contig.count.keys():
 					contig.count[seqid] = 1 / used[seqid]
 		"""
+		if final_seq == 'consensus_strict':
+			for contig in contigs:
+				conflicts = collect_strict_conflicts(contig, mol_type)
+				if any(conflicts.values()):
+					contig.strict_conflicts = conflicts
 		contigs = simplify_contigs(contigs, mol_type, gencode)
 		stat_num['assembled contigs'] = len(contigs)
 		if outgroup_score:
@@ -1730,6 +1777,7 @@ def cross_decontam(alnid, spinfos, mol_type='dna', min_overlap=30, min_pident=98
 def output(alnid, spinfos, aln_len, ref=None, mol_type='dna', gencode=1, no_assemble=False, sep='.', nuclfill='N', protfill='X', final_seq='consensus', keep_seqid=False):
 	fseqs = {}
 	fprotseqs = {}
+	strict = final_seq == 'consensus_strict'
 	# add the reference sequences
 	if ref:
 		if mol_type != 'dna':
@@ -1755,7 +1803,14 @@ def output(alnid, spinfos, aln_len, ref=None, mol_type='dna', gencode=1, no_asse
 		if len(contigs) == 0:
 			pass
 		elif final_seq.startswith('consensus'):
+			# Use conflicts from the contigs that survived filtering.
+			conflicts = {}
+			if strict and not no_assemble:
+				for hit in contigs:
+					for component, positions in getattr(hit, 'strict_conflicts', {}).items():
+						conflicts.setdefault(component, set()).update(positions)
 			# the sequences consisting of more hits have more weights
+			contig = contigs[0]
 			if len(contigs) > 1:
 				contigs.sort(key = lambda x : sum(x.count.values()), reverse = True)
 				contig = deepcopy(contigs[0])
@@ -1764,7 +1819,8 @@ def output(alnid, spinfos, aln_len, ref=None, mol_type='dna', gencode=1, no_asse
 						contig.count[seqid] = 1
 				for hit in contigs[1:]:
 					contig = merge_hits(contig, hit, mol_type)
-				contigs[0] = simplify_contigs([contig], mol_type, gencode, final_seq == 'consensus_strict')[0]
+			if len(contigs) > 1 or conflicts:
+				contigs[0] = simplify_contigs([contig], mol_type, gencode, strict, conflicts=conflicts)[0]
 			if mol_type == 'dna':
 				seq = list(nuclfill * aln_len)
 				protseq = None
@@ -1924,10 +1980,7 @@ def main(args):
 	for line in open(os.path.join('map', alnid + '.hit_info.tsv')):
 		arr = line.rstrip().split("\t")
 		merge[arr[1]] = {}
-	for line in open('merged_redundance.txt'):
-		seqids = line.rstrip().split(' ')
-		if merge.get(seqids[0]) is None:
-			continue
+	for seqids in read_ids.merged_groups(merge):
 		for sp in species:
 			merge[seqids[0]][sp] = []
 		for seqid in seqids:
@@ -1951,7 +2004,18 @@ def main(args):
 		stat_nums[sp] = {'raw hits': 0}
 		if no_assemble and not no_out_filter:
 			stat_nums[sp]['ingroup clean seqs'] = 0
-	seqs = lib.read_fastx(os.path.join('map', alnid + '.targets.fas'), 'fasta_db')
+	# FASTQ and legacy runs have per-locus FASTA targets. MMseqs2 FASTA hits
+	# point into a shared file, also when a run mixes FASTA and FASTQ inputs.
+	fasta = os.path.join('map', alnid + '.targets.fas')
+	index = os.path.join('map', alnid + '.targets.tsv')
+	seqs = lib.read_fastx(fasta, 'fasta_db') if os.path.exists(fasta) else {}
+	targets = None
+	if os.path.isfile(index):
+		targets = open(lib.MMSEQS_TARGETS, 'rb')
+		with open(index) as offsets:
+			for line in offsets:
+				seqid, start, length = line.rstrip().split('\t')
+				seqs[seqid] = lib.FastaTarget(targets, int(start), int(length))
 	for line in open(os.path.join('map', alnid + '.hit_info.tsv')):
 		arr = line.rstrip().split("\t")
 		if len(merge.get(arr[1], {})) == 0:
@@ -1988,6 +2052,8 @@ def main(args):
 						hits[sp].append(read_hit(newarr[2:], merge[arr[1]][sp], seqs[arr[1]].upper(), site_composition, start_trim, end_trim, extend_pos, pos_freq, gencode, split_len, stat_nums[sp]['raw hits'] > info_max_seqs))
 	del merge
 	del seqs
+	if targets is not None:
+		targets.close()
 
 	# assemble the reads and remove the foreign sequences
 	print("\nAssembling the reads and removing putative foreign sequences of each species...")
@@ -2013,5 +2079,4 @@ def main(args):
 
 if __name__ == "__main__":
 	main(sys.argv[1:])
-
 

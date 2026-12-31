@@ -4,11 +4,44 @@ import shutil
 import gzip
 import subprocess
 from multiprocessing import Pool, set_start_method
+from threading import Condition
 from Bio.SeqIO import index_db
 
 parentdir = os.path.dirname(os.path.realpath(__file__))
 PhyloAlndir = os.path.dirname(parentdir)
-epath = os.environ['PATH']
+MMSEQS_TARGETS = os.path.join('map', 'mmseqs.targets.bin')
+
+
+class FastaTarget:
+	"""A chromosome in the shared, unwrapped MMseqs2 FASTA hit file."""
+	def __init__(self, source, offset, length):
+		self.source = source
+		self.offset = offset
+		self.length = length
+
+	def __len__(self):
+		return self.length
+
+	def upper(self):
+		# Already stored in uppercase. Never copy the entire chromosome per hit.
+		return self
+
+	def __getitem__(self, key):
+		if isinstance(key, slice):
+			start, end, step = key.indices(self.length)
+			if step != 1:
+				raise ValueError('Only contiguous sequence slices are supported')
+			length = max(0, end - start)
+		else:
+			start = key if key >= 0 else self.length + key
+			if not 0 <= start < self.length:
+				raise IndexError(key)
+			length = 1
+		self.source.seek(self.offset + start)
+		sequence = self.source.read(length)
+		if len(sequence) != length:
+			raise EOFError('Incomplete MMseqs2 FASTA target file')
+		return sequence.decode('ascii')
 
 # check if the programs exist in the path
 def check_programs(progs):
@@ -27,26 +60,30 @@ def check_assemble():
 
 # run the command
 def runcmd(cmd, log, env=None, stdout=True, error=False):
+	child_env = None
 	if env:
-		# add the environment into the path
-		os.environ['PATH'] = env + ':' + epath
+		child_env = os.environ.copy()
+		child_env['PATH'] = env + os.pathsep + child_env.get('PATH', os.defpath)
 		if stdout:
 			print('PATH: +' + env)
 		log.write('PATH: +' + env + "\n")
 	log.write(' '.join(cmd) + "\n")
 	if stdout:
 		print(' '.join(cmd))
-	p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-	# synchronous output to the log file and the screen
-	while p.poll() is None:
-		cmdout = p.stdout.readline().decode("utf8")
-		if cmdout:
-			log.write(cmdout)
-			if stdout:
-				print(cmdout.rstrip("\n"))
-
-	# restore to the original environment
-	os.environ['PATH'] = epath
+	with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=child_env) as p:
+		try:
+			# Drain the pipe even if the child has already exited.
+			for line in p.stdout:
+				cmdout = line.decode("utf8")
+				log.write(cmdout)
+				if stdout:
+					print(cmdout.rstrip("\n"))
+			p.wait()
+		except BaseException:
+			# Reap the child even when an interrupt shortened the original wait.
+			p.kill()
+			p.wait()
+			raise
 
 	# if error occurs, stop the script and exit
 	if p.returncode != 0:
@@ -97,31 +134,31 @@ def run_mp(function, args_list, cpus, kwds={}, sp_list=[]):
 		except RuntimeError:
 			# avoid setting repeatedly
 			pass
-		# setup pool
-		p = Pool(cpus)
-		finish = 0
-		# setup results and split over cpus
-		for args in args_list:
-			if kwds:
-				# add the fixed parameters
-				results.append(p.apply_async(function, args=args, kwds=kwds))
-			else:
-				results.append(p.apply_async(function, args=args))
-		# print the pbar
-		while True:
-			finish_task = sum(1 for result in results if result.ready())
-			if finish_task == finish:
-				continue
-			# when new task finished, refresh the pbar
-			finish = finish_task
-			sys.stdout.write("[{}] {}{}/{} ({}%)\r".format(("+" * int((finish/total)*50)) + (" " * (50 - int((finish/total)*50))), (" " * (len(str(total))-len(str(finish)))), finish, total, '%.2f' %(finish/total*100)))
-			sys.stdout.flush()
-			if finish == multinum:
-				break
-		p.close()
-		p.join()
-		# extract the outputs of the function
-		results = [result.get() for result in results]
+		completion = Condition()
+		completed = 0
+
+		def record_completion(_):
+			nonlocal completed
+			with completion:
+				completed += 1
+				completion.notify()
+
+		kwds = kwds or {}
+		with Pool(cpus) as p:
+			for args in args_list:
+				results.append(p.apply_async(function, args=args, kwds=kwds,
+					callback=record_completion, error_callback=record_completion))
+			p.close()
+			finish = 0
+			while finish < multinum:
+				with completion:
+					completion.wait_for(lambda: completed > finish)
+					finish = completed
+				sys.stdout.write("[{}] {}{}/{} ({}%)\r".format(("+" * int((finish/total)*50)) + (" " * (50 - int((finish/total)*50))), (" " * (len(str(total))-len(str(finish)))), finish, total, '%.2f' %(finish/total*100)))
+				sys.stdout.flush()
+			p.join()
+			# Retrieve results in submission order after all tasks have finished.
+			results = [result.get() for result in results]
 
 	# finally manage the list of single process if set
 	if sp_list:

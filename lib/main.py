@@ -3,6 +3,7 @@
 import sys
 import os
 import argparse
+from Bio import SeqIO
 try:
 	import aln as al
 except ImportError:
@@ -11,67 +12,208 @@ except ImportError:
 def parameter(x):
 	return str(x).strip()
 
+
+def positive_int(value):
+	value = int(value)
+	if value < 1:
+		raise argparse.ArgumentTypeError("must be a positive integer")
+	return value
+
+
+def prepared_mode(output, requested):
+	"""Read the mode before applying presets or touching a resumed run."""
+	marker = os.path.join(output, 'ok', 'prepare_ref.ok')
+	if not os.path.isfile(marker):
+		return None
+	with open(marker) as handle:
+		mode = handle.readline().strip()
+	if mode:
+		return mode
+	# Earlier releases used an empty marker and wrote parameters.config only
+	# after target preparation. Recover the backend even after an interruption.
+	config = os.path.join(output, 'parameters.config')
+	if os.path.isfile(config):
+		with open(config) as handle:
+			for line in handle:
+				if line.startswith('search_mode:\t'):
+					mode = line.split('\t', 1)[1].strip()
+					if mode:
+						return mode
+	ref_dir = os.path.join(output, 'ref_hmm')
+	families = []
+	if os.path.isdir(ref_dir):
+		files = set(os.listdir(ref_dir))
+		if 'ref_profile.dbtype' in files or 'ref_profile' in files:
+			families.append(('mmseqs', 'mmseqs-sto', 'mmseqs-hmm'))
+		for suffix, index, scan, per_locus in (
+				('.hmm', '.h3', 'hmmer-db', ('hmmer', 'hmmer-sto', 'hmmer-hmm')),
+				('.cm', '.i1', 'infernal-db', ('infernal-sto', 'infernal-cm'))):
+			model = 'ref' + suffix
+			if any(model + index + end in files for end in 'mifp'):
+				families.append((scan,))
+			elif any(name.endswith(suffix) for name in files):
+				# Native hmmemit produces a paired .hmm and .ref.fas even for
+				# custom input suffixes. hmmbuild leaves a .sto instead.
+				if suffix == '.hmm' and any(name[:-4] + '.ref.fas' in files for name in files if name.endswith('.hmm')):
+					per_locus = ('hmmer-hmm',)
+				families.append(per_locus)
+				# A lone ref.hmm or ref.cm could also be a database missing its indexes.
+				if model in files and not files.intersection(('ref.sto', 'ref.ref.fas')):
+					families.append((scan,))
+	if any(requested in modes for modes in families):
+		return requested
+	if len(families) == 1:
+		return families[0][0]
+	raise ValueError("ambiguous legacy reference files, supply the original -j mode or use a fresh -o")
+
+
+def nucleotide_reference(args):
+	# In PhyloAln "dna" also denotes direct protein-to-protein alignment.
+	if args.mode:
+		return args.mol_type == 'dna' and not args.mode.endswith('2prot')
+	if args.mol_type != 'dna':
+		return args.mol_type == 'dna_codon'
+	paths = [args.aln] if args.aln else []
+	if not paths and args.aln_dir:
+		paths = (os.path.join(args.aln_dir, name) for name in os.listdir(args.aln_dir)
+			if name.endswith(args.aln_suffix))
+	# A short protein or a gappy first row can use only IUPAC base symbols.
+	fmt = 'stockholm' if args.search_mode == 'mmseqs-sto' else 'fasta'
+	bases = set()
+	for path in paths:
+		with open(path) as handle:
+			for record in SeqIO.parse(handle, fmt):
+				bases.update(str(record.seq).upper())
+				if not bases.issubset('ACGTUNRYKMSWBDHV-.?'):
+					return False
+	return bool(bases)
+
+
+def configure_search(args, parser):
+	if args.search_mode.startswith('mmseqs') and args.split_len:
+		native = args.search_mode.replace('mmseqs', 'hmmer')
+		parser.error(f"MMseqs2 searches whole contigs. Omit -l or use -j {native} for target splitting.")
+	if args.search_mode in ('mmseqs', 'mmseqs-sto'):
+		native = 'hmmer-sto' if args.search_mode == 'mmseqs-sto' else 'hmmer'
+		if nucleotide_reference(args):
+			parser.error(f"PhyloAln's MMseqs2 search does not support nucleotide profiles. Use -j {native} for DNA/RNA alignments, -m codon for translated codon FASTA, or -e prot2prot for direct protein alignment.")
+	if args.mode and args.mode.endswith('2genome') and not args.search_mode.startswith('mmseqs'):
+		args.split_len = 200
+	if args.search_mode == 'mmseqs-hmm':
+		if args.hmmbuild_parameters:
+			parser.error("--hmmbuild_parameters requires an alignment with -j hmmer. Omit it for existing models with -j mmseqs-hmm or -j hmmer-hmm.")
+		if args.hmmsearch_parameters:
+			parser.error("--hmmsearch_parameters requires native search. Use -j hmmer-hmm with a matching model NAME (aln for -a) and -m prot for translated targets.")
+		if args.mol_type not in ('prot', 'dna') or (args.mode and 'prot2' not in args.mode):
+			parser.error("mmseqs-hmm requires a protein template. Use -m prot or -e prot2prot, or -j hmmer-hmm -m dna for nucleotide models.")
+		if not args.hmmemit_parameters:
+			args.hmmemit_parameters = ['-N', '64']
+		if '-a' not in args.hmmemit_parameters:
+			args.hmmemit_parameters.append('-a')
+		if '--seed' not in args.hmmemit_parameters:
+			args.hmmemit_parameters.extend(['--seed', '42'])
+		options = args.mmseqs_msa2profile_parameters or []
+		if '--match-mode' not in options:
+			options.extend(['--match-mode', '0'])
+		elif any(options[i+1:i+2] != ['0'] for i, option in enumerate(options) if option == '--match-mode'):
+			parser.error("mmseqs-hmm needs --match-mode 0 to retain HMM match columns")
+		for i, option in enumerate(options):
+			if option == '--skip-query' and (i+1 == len(options) or options[i+1] not in ('0', 'false', 'FALSE')):
+				parser.error("mmseqs-hmm needs the consensus row to retain HMM match columns. Omit --skip-query.")
+		args.mmseqs_msa2profile_parameters = options
+	if args.hmmemit_parameters is None:
+		args.hmmemit_parameters = ['-N', '15', '-a']
+	if args.mmseqs_msa2profile_parameters is None:
+		args.mmseqs_msa2profile_parameters = ['--match-mode', '1']
+
+
 def main(args):
 	# the arguments
-	parser = argparse.ArgumentParser(prog='PhyloAln', usage="%(prog)s [options] -a reference_alignment_file -s species -i fasta_file -f fasta -o output_directory\n%(prog)s [options] -d reference_alignments_directory -c config.tsv -f fastq -o output_directory", description="A program to directly generate multiple sequence alignments from FASTA/FASTQ files based on reference alignments for phylogenetic analyses.\nCitation: Huang Y-H, Sun Y-F, Li H, Li H-S, Pang H. 2024. MBE. 41(7):msae150. https://doi.org/10.1093/molbev/msae150", epilog="Written by Yu-Hao Huang (2023-2026) huangyh45@mail3.sysu.edu.cn", formatter_class=argparse.RawDescriptionHelpFormatter)
-	parser.add_argument('-a', '--aln', type=os.path.abspath, help='the single reference FASTA alignment file, or STO(for search mode: hmmer-sto, mmseqs-sto or infernal-sto)/HMM(for search mode: hmmer-hmm or hmmer-db)/CM(for search mode: infernal-cm or infernal-db) file')
-	parser.add_argument('-d', '--aln_dir', type=os.path.abspath, help='the directory containing all the reference FASTA alignment files or STO/HMM/CM files')
-	parser.add_argument('-x', '--aln_suffix', default='.fa', help='the suffix of the reference FASTA alignment files when using "-d"(default:%(default)s)')
-	parser.add_argument('-s', '--species', help='the studied species ID for the provided FASTA/FASTQ files(-i)')
-	parser.add_argument('-i', '--input', type=os.path.abspath, nargs='+', help='the input FASTA/FASTQ file(s) of the single species(-s), compressed files ending with ".gz" are allowed')
-	parser.add_argument('-c', '--config', type=os.path.abspath, help="the TSV file with the format of 'species	sequence_file(s)(absolute path, files separated by commas)' per line for multiple species")
-	parser.add_argument('-f', '--file_format', choices=['guess', 'fastq', 'fasta'], default='guess', help="the file format of the provided FASTA/FASTQ files(default:%(default)s)")
-	parser.add_argument('-o', '--output', default='PhyloAln_out', type=os.path.abspath, help='the output directory containing the results(default:%(default)s)')
-	parser.add_argument('-p', '--cpu', type=int, default=8, help="maximum threads to be totally used in parallel tasks(default:%(default)d)")
-	parser.add_argument('--parallel', type=int, help="number of parallel tasks for each alignments, number of CPUs used for single alignment will be automatically calculated by '--cpu / --parallel'(default:the smaller value between number of alignments and the maximum threads to be used)")
-	parser.add_argument('-e', '--mode', choices=['dna2reads', 'prot2reads', 'codon2reads', 'fast_dna2reads', 'fast_prot2reads', 'fast_codon2reads', 'dna2trans', 'prot2trans', 'codon2trans', 'dna2genome', 'prot2genome', 'codon2genome', 'rna2rna', 'prot2prot', 'codon2codon', 'gene_dna2dna', 'gene_rna2rna', 'gene_codon2codon', 'gene_codon2dna', 'gene_prot2prot', 'gene_prot2dna', 'gene_dna2genome', 'gene_codon2genome', 'gene_prot2genome'], help="the common mode to automatically set the parameters for easy use(**NOTICE: if you manually set those parameters, the parameters you set will be ignored and covered! See https://github.com/huangyh45/PhyloAln/blob/main/README.md#example-commands-for-different-data-and-common-mode-for-easy-use for detailed parameters)")
-	parser.add_argument('-m', '--mol_type', choices=['dna', 'prot', 'codon', 'dna_codon'], default='dna', help="the molecular type of the reference alignments(default:%(default)s, 'dna' suitable for nucleotide-to-nucleotide or protein-to-protein alignment, 'prot' suitable for protein-to-nucleotide alignment, 'codon' and 'dna_codon' suitable for codon-to-nucleotide alignment based on protein and nucleotide alignments respectively)")
-	parser.add_argument('-g', '--gencode', type=int, default=1, help="the genetic code used in translation(default:%(default)d = the standard code, see https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi)")
-	parser.add_argument('--ref_split_len', type=int, help="If provided, split the reference alignments longer than this length into short alignments with this length, ~1000 may be recommended for concatenated alignments, and codon alignments should be able to be devided by 3")
-	parser.add_argument('-l','--split_len', type=int, help="If provided, split the sequences longer than this length into short sequences with this length, 200 may be recommended for long genomic reads or sequences")
-	parser.add_argument('--split_slide', type=int, help="the slide to split the sequences using sliding window method(default:half of '--split_len')")
-	parser.add_argument('-j', '--search_mode', choices=['mmseqs', 'mmseqs-sto', 'hmmer', 'hmmer-sto', 'hmmer-hmm', 'hmmer-db', 'infernal-sto', 'infernal-cm', 'infernal-db'], default='hmmer', help="the mode to set the search tool and reference alignment format(default:%(default)s, the Infernal search modes are experimental, sometimes failing to read the search results through biopython)")
-	parser.add_argument('-n', '--no_reverse', action='store_true', help="not to prepare and search the reverse strand of the sequences, recommended for searching protein or CDS sequences")
-	parser.add_argument('--codon', action='store_true', help="to prepare and search only the first position of the sequences, recommended for searching codon sequences")
-	parser.add_argument('--merge_len', type=int, default=250, help="merge the redundant reads/sequences with the length not larger than this value to speed up search and mapping, which will consume some memory(default:%(default)d, set it as 0 to disable this step and speed up file reading, especially when no redundant sequences are believed, such as the assembled sequences or the long sequences without being splitted)")
-	parser.add_argument('--merge_storage', type=float, default=50, help="maximum data size (Gb) to be merged in a batch, which will influence but not directly equal to the memory to be used(default:%(default).2f)")
-	parser.add_argument('--mmseqs_convertmsa_parameters', type=parameter, nargs='+', default=['--identifier-field', '0'], help="the parameters when using MMseqs2 convertmsa for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:[' --identifier-field', '0'])")
-	parser.add_argument('--mmseqs_msa2profile_parameters', type=parameter, nargs='+', default=['--match-mode', '1'], help="the parameters when using MMseqs2 msa2profile for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:[' --match-mode', '1'])")
-	parser.add_argument('--mmseqs_esearch_parameters', type=parameter, nargs='+', default=['--min-length', '12', '--strand', '2', '-e', '0.1'], help="the parameters when using MMseqs2 easy-search for mapping the sequences, with the format of ' --xxx' of each parameter, in which space is required(default:[' --min-length', '12', ' --strand', '2', ' -e', '0.1'])")
-	parser.add_argument('--hmmbuild_parameters', type=parameter, nargs='+', default=[], help="the parameters when using HMMER hmmbuild for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:%(default)s)")
-	parser.add_argument('--hmmsearch_parameters', type=parameter, nargs='+', default=[], help="the parameters when using HMMER hmmsearch/hmmscan for mapping the sequences, with the format of ' --xxx' of each parameter, in which space is required(default:%(default)s)")
-	parser.add_argument('--hmmemit_parameters', type=parameter, nargs='+', default=['-N', '15', '-a'], help="the parameters when using HMMER hmmemit for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:[' -N', '15', ' -a'])")
-	parser.add_argument('--cmbuild_parameters', type=parameter, nargs='+', default=['-F'], help="the parameters when using Infernal cmbuild for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:[' -F'])")
-	parser.add_argument('--cmcalibrate_parameters', type=parameter, nargs='+', default=[], help="the parameters when using Infernal cmcalibrate for mapping the sequences, with the format of ' --xxx' of each parameter, in which space is required(default:%(default)s)")
-	parser.add_argument('--cmsearch_parameters', type=parameter, nargs='+', default=[], help="the parameters when using Infernal cmsearch/cmscan for mapping the sequences, with the format of ' --xxx' of each parameter, in which space is required(default:%(default)s)")
-	parser.add_argument('--cmemit_parameters', type=parameter, nargs='+', default=['-N', '15', '-a', '--dna'], help="the parameters when using Infernal cmemit for reference preparation, with the format of ' --xxx' of each parameter, in which space is required(default:[' -N', '15', ' -a', ' --dna'])")
-	parser.add_argument('--emit_sample_num', type=int, default=10, help="the number of times to run hmmemit/cmemit to generate a consensus sequence for constructing reference alignments(default:%(default)d)")
-	parser.add_argument('--infernal_no_replace', action='store_true', help="not to replace Us with Ts when reading the Infernal search results for mapping the RNA sequences with Us")
-	parser.add_argument('--trim_pos', type=int, default=5, help="maximum terminal positions to be considered to be trimmed at the start and end based on the reference alignments, this length is the number of amino acids when the '-m' is 'prot' or 'codon'(default:%(default)d)")
-	parser.add_argument('--extend_pos', type=int, default=0, help="maximim positions to try to extend at the start and end based on the reference alignments when terminal positions are not trimmed, this length is the number of amino acids when the '-m' is 'prot' or 'codon'(default:%(default)d = not to extend)")
-	parser.add_argument('--pos_freq', type=float, default=0.2, help="minimum position frequency based on the reference alignment when trim and extend the terminal positions(default:%(default).2f)")
-	parser.add_argument('-b', '--no_assemble', action='store_true', help="not to assemble the raw sequences based on overlap regions")
-	parser.add_argument('--overlap_len', type=int, default=30, help="minimum overlap length when assembling the raw sequences(default:%(default)d)")
-	parser.add_argument('--overlap_pident', type=float, default=98, help="minimum overlap percent identity when assembling the raw sequences(default:%(default).2f)")
-	parser.add_argument('-t', '--no_out_filter', action='store_true', help="not to filter the foreign or no-signal sequences based on conservative score")
-	parser.add_argument('-u', '--outgroup', nargs='+', default=[], help="the outgroup species for foreign or no-signal sequences detection(default:all the sequences in the alignments with all sequences as ingroups)")
-	parser.add_argument('--ingroup', nargs='+', default=[], help="the ingroup species for score calculation in foreign or no-signal sequences detection(default:all the sequences when all sequences are set as outgroups; all other sequences except the outgroups)")
-	parser.add_argument('-q', '--sep', default='.', help="the separate symbol between species name and gene identifier in the sequence headers of the alignments(default:%(default)s)")
-	parser.add_argument('--outgroup_weight', type=float, default=0.9, help="the weight coefficient to adjust strictness of the foreign or no-signal sequence filter, small number or decimal means ralaxed criterion (default:%(default).2f, 1 = not adjust)")
-	parser.add_argument('--intron_len', type=int, help="If provided, try to connect the target fragments with the distance within this value, 20000 may be recommended for long genomic reads or sequences with introns")
-	parser.add_argument('-r', '--no_cross_species', action='store_true', help="not to remove the cross contamination for multiple species")
-	parser.add_argument('--cross_overlap_len', type=int, default=30, help="minimum overlap length when cross contamination detection(default:%(default)d)")
-	parser.add_argument('--cross_overlap_pident', type=float, default=98, help="minimum overlap percent identity when cross contamination detection(default:%(default).2f)")
-	parser.add_argument('--min_exp', type=float, default=0.2, help="minimum expression value when cross contamination detection(default:%(default).2f)")
-	parser.add_argument('--min_exp_fold', type=float, default=5, help="minimum expression fold when cross contamination detection(default:%(default).2f)")
-	parser.add_argument('-w', '--unknow_symbol', default='N', help="the symbol representing unknown bases (nucleotides or amino acids dependent on the input FASTA/FASTQ files) for missing regions(default:%(default)s)")
-	parser.add_argument('--unknow_prot', default='X', help="the symbol representing unknown translated amino acids for missing regions(default:%(default)s)")
-	parser.add_argument('-z', '--final_seq', choices=['consensus', 'consensus_strict', 'all', 'expression', 'length'], default='consensus', help="the mode to output the sequences(default:%(default)s, 'consensus' means selecting most common bases from all sequences, 'consensus_strict' means only selecting the common bases and remaining the different bases unknow, 'all' means remaining all sequences, 'expression' means the sequence with highest read counts after assembly, 'length' means sequence with longest length")
-	parser.add_argument('-y', '--no_ref', action='store_true', help="not to output the reference sequences")
-	parser.add_argument('-k', '--keep_seqid', action='store_true', help="keep original sequence IDs in the output alignments instead of renaming them based on the species ID, not recommended when the output mode is 'consensus'/'consensus_strict' or the assembly step is on")
-	parser.add_argument('--info_max_seqs', type=int, default=5000, help="maximum target sequence number of each species to record target sequence information, smaller number means using less memory, it will be ignored when '-k'/'--keep_seqid' is on(default:%(default)d)")
-	parser.add_argument('-v', '--version', action='version', version="%(prog)s v1.2.1")
+	version = '1.3'
+	parser = argparse.ArgumentParser(
+		prog='PhyloAln',
+		usage="%(prog)s [options] (-a FILE | -d DIR [-x SUFFIX]) (-s SPECIES -i FILE [FILE ...] | -c CONFIG)",
+		description=f"PhyloAln v{version}\n\n"
+		            "A program to directly generate multiple sequence alignments from FASTA/FASTQ files based on reference alignments for phylogenetic analyses.\n"
+		            "Citation: Huang Y-H, Sun Y-F, Li H, Li H-S, Pang H. 2024. MBE. 41(7):msae150. https://doi.org/10.1093/molbev/msae150",
+		epilog="Written by Yu-Hao Huang (2023-2026) huangyh45@giz.gd.cn",
+		formatter_class=argparse.RawDescriptionHelpFormatter,
+	)
+	parser.add_argument('-a', '--aln', type=os.path.abspath, help="single reference file (FASTA, Stockholm, HMM or CM)")
+	parser.add_argument('-d', '--aln_dir', type=os.path.abspath, help="directory of reference files with a common suffix (use -x)")
+	parser.add_argument('-x', '--aln_suffix', default='.fa', help="reference file suffix for -d (default: %(default)s)")
+	parser.add_argument('-s', '--species', help="species ID for the input files supplied with -i")
+	parser.add_argument('-i', '--input', type=os.path.abspath, nargs='+', help="one or more FASTA/FASTQ files for a single species (-s). Files ending in .gz are supported")
+	parser.add_argument('-c', '--config', type=os.path.abspath, help="headerless TSV with one row per species. Separate the species ID and comma-separated absolute file paths with a tab")
+	parser.add_argument('-f', '--file_format', choices=['guess', 'fastq', 'fasta'], default='guess', help="input sequence format (default: %(default)s)")
+	parser.add_argument('-o', '--output', default='PhyloAln_out', type=os.path.abspath, help="output directory (default: %(default)s)")
+	parser.add_argument('-p', '--cpu', type=int, default=8, help="CPU budget for parallel tasks (default: %(default)d)")
+	parser.add_argument('--parallel', type=int, help="number of alignments to process in parallel, sharing the CPU budget (default and maximum: the smaller of the alignment count and --cpu)")
+	parser.add_argument('-e', '--mode', choices=['dna2reads', 'prot2reads', 'codon2reads', 'fast_dna2reads', 'fast_prot2reads', 'fast_codon2reads', 'dna2trans', 'prot2trans', 'codon2trans', 'dna2genome', 'prot2genome', 'codon2genome', 'rna2rna', 'prot2prot', 'codon2codon', 'gene_dna2dna', 'gene_rna2rna', 'gene_codon2codon', 'gene_codon2dna', 'gene_prot2prot', 'gene_prot2dna', 'gene_dna2genome', 'gene_codon2genome', 'gene_prot2genome'], help="preset that overrides the options it sets (see README for examples)")
+	parser.add_argument('-m', '--mol_type', choices=['dna', 'prot', 'codon', 'dna_codon'], help="dna for direct nucleotide or protein alignment (default), prot for nucleotide targets with protein references, codon for translated codon FASTA, dna_codon to translate after alignment")
+	parser.add_argument('-g', '--gencode', type=int, default=1, help="genetic code for translation (default: %(default)d, standard code). See https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi")
+	parser.add_argument('--ref_split_len', type=positive_int, help="segment length for a single FASTA reference (-a, hmmer or mmseqs)")
+	parser.add_argument('-l','--split_len', type=positive_int, help="target window length (default: off, unavailable with MMseqs2)")
+	parser.add_argument('--split_slide', type=positive_int, help="step between target windows (default: half of -l)")
+	parser.add_argument('-j', '--search_mode', choices=['mmseqs', 'mmseqs-sto', 'mmseqs-hmm', 'hmmer', 'hmmer-sto', 'hmmer-hmm', 'hmmer-db', 'infernal-sto', 'infernal-cm', 'infernal-db'], help="search tool and reference format (default: hmmer for FASTA). Infernal is experimental")
+	parser.add_argument('-n', '--no_reverse', action='store_true', help="skip reverse strands in HMMER and translated MMseqs2 searches")
+	parser.add_argument('--codon', action='store_true', help="translate only forward frame 1 for coding sequence targets. Implies -n")
+	parser.add_argument('--merge_len', type=int, default=250, help="merge identical target sequences up to this length before HMMER or Infernal searches (default: %(default)d, 0 disables merging)")
+	parser.add_argument('--merge_storage', type=float, default=50, help="batch size for merging, in billions of sequence characters (default: %(default).2f). This setting does not cap memory use")
+	parser.add_argument('--mmseqs_convertmsa_parameters', type=parameter, nargs='+', default=['--identifier-field', '0'], help="MMseqs2 convertmsa options (default: --identifier-field 0)")
+	parser.add_argument('--mmseqs_msa2profile_parameters', type=parameter, nargs='+', help="MMseqs2 msa2profile options (default for alignments: --match-mode 1)")
+	parser.add_argument('--mmseqs_esearch_parameters', type=parameter, nargs='+', default=['--min-length', '12', '--strand', '2', '-e', '0.1'], help="MMseqs2 easy-search options (default: --min-length 12 --strand 2 -e 0.1)")
+	parser.add_argument('--hmmbuild_parameters', type=parameter, nargs='+', default=[], help="additional HMMER hmmbuild options for FASTA or Stockholm references (default: none)")
+	parser.add_argument('--hmmsearch_parameters', type=parameter, nargs='+', default=[], help="additional HMMER hmmsearch or hmmscan options (default: none)")
+	parser.add_argument('--hmmemit_parameters', type=parameter, nargs='+', help="hmmemit options (HMMER default: -N 15 -a)")
+	parser.add_argument('--cmbuild_parameters', type=parameter, nargs='+', default=['-F'], help="Infernal cmbuild options for reference preparation (default: -F)")
+	parser.add_argument('--cmcalibrate_parameters', type=parameter, nargs='+', default=[], help="additional Infernal cmcalibrate options for reference preparation (default: none)")
+	parser.add_argument('--cmsearch_parameters', type=parameter, nargs='+', default=[], help="additional Infernal cmsearch or cmscan options (default: none)")
+	parser.add_argument('--cmemit_parameters', type=parameter, nargs='+', default=['-N', '15', '-a', '--dna'], help="Infernal cmemit sampling options (default: -N 15 -a --dna)")
+	parser.add_argument('--emit_sample_num', type=int, default=10, help="consensus samples per model for HMMER or Infernal (default: %(default)d)")
+	parser.add_argument('--infernal_no_replace', action='store_true', help="retain U instead of converting it to T when reading Infernal search results")
+	parser.add_argument('--trim_pos', type=int, default=5, help="maximum positions to trim at either end (default: %(default)d, measured in amino acids for prot and codon)")
+	parser.add_argument('--extend_pos', type=int, default=0, help="maximum positions to extend at an untrimmed end (default: %(default)d, measured in amino acids for prot and codon)")
+	parser.add_argument('--pos_freq', type=float, default=0.2, help="minimum reference site frequency for trimming and extending ends (default: %(default).2f)")
+	parser.add_argument('-b', '--no_assemble', action='store_true', help="disable overlap-based assembly")
+	parser.add_argument('--overlap_len', type=int, default=30, help="minimum overlap length for assembly (default: %(default)d)")
+	parser.add_argument('--overlap_pident', type=float, default=98, help="minimum overlap percent identity for assembly (default: %(default).2f)")
+	parser.add_argument('-t', '--no_out_filter', action='store_true', help="disable filtering of foreign or low-signal sequences by conservation score")
+	parser.add_argument('-u', '--outgroup', nargs='+', default=[], help="outgroup species for the conservation filter (default: all reference sequences)")
+	parser.add_argument('--ingroup', nargs='+', default=[], help="ingroup species for the conservation filter (default: references outside the outgroup, or all if all are outgroups)")
+	parser.add_argument('-q', '--sep', default='.', help="separator between species and gene IDs in alignment headers (default: %(default)s)")
+	parser.add_argument('--outgroup_weight', type=float, default=0.9, help="outgroup score weight for the conservation filter (default: %(default).2f, smaller values relax filtering)")
+	parser.add_argument('--intron_len', type=int, help="maximum distance for joining target fragments across introns. Use with -b and -z all, expression or length (default: off, 20000 for gene_*2genome presets)")
+	parser.add_argument('-r', '--no_cross_species', action='store_true', help="disable cross-contamination filtering between species")
+	parser.add_argument('--cross_overlap_len', type=int, default=30, help="minimum overlap length for cross-contamination detection (default: %(default)d)")
+	parser.add_argument('--cross_overlap_pident', type=float, default=98, help="minimum overlap percent identity for cross-contamination detection (default: %(default).2f)")
+	parser.add_argument('--min_exp', type=float, default=0.2, help="minimum expression for cross-contamination detection (default: %(default).2f)")
+	parser.add_argument('--min_exp_fold', type=float, default=5, help="minimum expression fold change for cross-contamination detection (default: %(default).2f)")
+	parser.add_argument('-w', '--unknow_symbol', default='N', help="single character for missing sites in nt_out (default: %(default)s)")
+	parser.add_argument('--unknow_prot', default='X', help="single character for missing translated amino acids in aa_out (default: %(default)s)")
+	parser.add_argument('-z', '--final_seq', choices=['consensus', 'consensus_strict', 'all', 'expression', 'length'], default='consensus', help="output per species (default: %(default)s). consensus selects the most common bases, consensus_strict masks conflicts, all keeps all surviving sequences, expression selects the highest read count and length selects the longest sequence")
+	parser.add_argument('-y', '--no_ref', action='store_true', help="omit reference sequences from the output. Recommended for prebuilt HMM or CM models")
+	parser.add_argument('-k', '--keep_seqid', action='store_true', help="keep original target IDs with -b and non-consensus output. Otherwise append source IDs to the generated FASTA headers")
+	parser.add_argument('--info_max_seqs', type=int, default=5000, help="limit on the number of target sequences per species for tracking sequence information (default: %(default)d, ignored with -k)")
+	parser.add_argument('-v', '--version', action='version', version=f"%(prog)s v{version}")
 	args = parser.parse_args(args)
+	hmm = (args.aln or args.aln_suffix).lower().endswith('.hmm')
+	if args.search_mode == 'mmseqs' and hmm:
+		args.search_mode = 'mmseqs-hmm'
+	# An ambiguous legacy cache requires an explicit choice before defaulting to HMMER.
+	try:
+		prepared = prepared_mode(args.output, args.search_mode)
+	except ValueError as error:
+		parser.error(str(error))
+	args.search_mode = args.search_mode or 'hmmer'
+	if prepared and prepared != args.search_mode:
+		parser.error(f"Output directory prepared with '{prepared}'. Repeat -j {prepared} to resume, or use a fresh -o for '{args.search_mode}'.")
+	if args.search_mode == 'hmmer' and hmm:
+		parser.error("For prebuilt HMMs use -j hmmer-hmm or -j hmmer-db, or -j mmseqs-hmm for protein models.")
+	if args.mol_type is None:
+		args.mol_type = 'dna'
+		if args.search_mode == 'mmseqs-hmm' and args.mode is None:
+			print("\nWarning: mmseqs-hmm with the default -m dna assumes protein targets. Use -m prot for nucleotide targets.")
 
 	# automatically set the parameters when mode is set for easy use and check the search mode
 	if args.mode is not None:
@@ -99,7 +241,6 @@ def main(args):
 				args.no_reverse = False
 			elif args.mode.endswith('2genome'):
 				args.no_reverse = False
-				args.split_len = 200
 				args.intron_len = 20000
 			else:
 				args.no_reverse = True
@@ -129,8 +270,7 @@ def main(args):
 			else:
 				args.no_cross_species = True
 				args.merge_len = 0
-				if args.mode.endswith('2genome'):
-					args.split_len = 200
+	configure_search(args, parser)
 	if args.search_mode.startswith('infernal'):
 		if args.no_reverse:
 			print("\nWarning: Infernal will search both strands itself even if reverse strand search is disabled! If you want to only search the positive strand, please include this parameter in '--cmsearch_parameters': ' --toponly'!")
@@ -140,15 +280,21 @@ def main(args):
 		if args.split_len:
 			print("\nWarning: target sequences are not recommended to be splitted before Infernal search, because Infernal is able to search the whole genome sequences and is always used to search targets without introns!")
 	elif args.search_mode.startswith('mmseqs'):
-		if args.no_reverse:
-			print("\nWarning: MMseqs2 will search both strands itself even if reverse strand search is disabled! If you want to only search the positive strand, please try to include or change these parameters in '--mmseqs_esearch_parameters': ' --strand' '1'!")
-		else:
-			print("\nWarning: reverse strand search is automatically disabled, because MMseqs2 will search both strands itself!")
-			args.no_reverse = True
-		if args.split_len:
-			print("\nError: target sequences are not currently supported to be splitted before MMseqs2 search, because MMseqs2 is able to search the whole genome sequences!")
-			sys.exit(1)
-	if args.search_mode in ['hmmer-hmm', 'hmmer-db', 'infernal-cm', 'infernal-db'] and not args.no_ref:
+		if args.codon or (args.no_reverse and not args.mol_type.startswith('dna')):
+			# --strand alone has no effect on translated ORFs. Explicit PhyloAln
+			# direction settings take precedence over MMseqs2 passthrough options.
+			options = args.mmseqs_esearch_parameters
+			forced = {'--strand': '1', '--reverse-frames': '0'}
+			if args.codon:
+				forced['--forward-frames'] = '1'
+			for flag, value in forced.items():
+				while flag in options:
+					index = options.index(flag)
+					del options[index:index+2]
+				options.extend([flag, value])
+		# MMseqs2 prepares the requested strands itself.
+		args.no_reverse = True
+	if args.search_mode in ['mmseqs-hmm', 'hmmer-hmm', 'hmmer-db', 'infernal-cm', 'infernal-db'] and not args.no_ref:
 		print("\nWarning: reference sequence output is recommended to be disabled through '-y'/'--no_ref', because HMM/CM models have no specific reference sequences!")
 	if args.search_mode not in ['hmmer', 'mmseqs'] and args.mol_type == 'codon':
 		print(f"\nError: codon reference is not supported in the search mode '{args.search_mode}', please choice the search mode 'hmmer' or 'mmseqs' for codon reference instead!")
@@ -171,12 +317,23 @@ def main(args):
 	elif args.aln:
 		alns['aln'] = args.aln
 	elif args.aln_dir:
-		for filename in os.listdir(args.aln_dir):
+		filenames = os.listdir(args.aln_dir)
+		if args.search_mode == 'mmseqs-hmm':
+			filenames.sort()
+		for filename in filenames:
 			if filename.endswith(args.aln_suffix):
-				alns[filename.replace(args.aln_suffix, '')] = os.path.join(args.aln_dir, filename)
+				name = filename.replace(args.aln_suffix, '')
+				if args.search_mode == 'mmseqs-hmm' and args.aln_suffix:
+					name = filename[:-len(args.aln_suffix)]
+				alns[name] = os.path.join(args.aln_dir, filename)
 	if not alns:
 		print("\nError: fail to find any alignment!")
 		sys.exit(1)
+	if args.search_mode == 'mmseqs-hmm':
+		try:
+			alns = al.mmseqs_hmm_loci(alns)
+		except (OSError, ValueError) as error:
+			parser.error(str(error))
 
 	# parse the species data
 	rawdata = {}
@@ -206,7 +363,7 @@ def main(args):
 	else:
 		args.parallel = min(args.parallel, len(alns), args.cpu)
 	if args.split_len is not None and args.split_slide is None:
-		args.split_slide = int(args.split_len / 2)
+		args.split_slide = max(1, args.split_len // 2)
 
 	# create and enter the output directory, and output the splitted reference alignments
 	if not os.path.isdir(args.output):
@@ -228,12 +385,6 @@ def main(args):
 	if args.search_mode.startswith('mmseqs'):
 		if not args.mol_type.startswith('dna') and args.gencode != 1:
 			args.mmseqs_esearch_parameters.extend(['--translation-table', str(args.gencode)])
-		if args.codon:
-			if '--strand' in args.mmseqs_esearch_parameters:
-				to_remove = args.mmseqs_esearch_parameters.index('--strand')
-				args.mmseqs_esearch_parameters.pop(to_remove + 1)
-				args.mmseqs_esearch_parameters.pop(to_remove)
-			args.mmseqs_esearch_parameters.extend(['--forward-frames', '1', '--strand', '1'])
 	else:
 		al.prepare_target(rawdata, args)
 
@@ -252,9 +403,9 @@ def main(args):
 
 	# concatenate the output alignments if split the reference alignment
 	if args.ref_split_len:
-		al.concatenate('nt_out', alns, args.unknow_symbol)
+		al.concatenate('nt_out', alns, args.unknow_symbol, args.mol_type)
 		if args.mol_type != 'dna':
-			al.concatenate('aa_out', alns, args.unknow_prot)
+			al.concatenate('aa_out', alns, args.unknow_prot, args.mol_type)
 
 if __name__ == "__main__":
 	main(sys.argv[1:])
