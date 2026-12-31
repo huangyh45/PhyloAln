@@ -20,10 +20,10 @@ PhyloAln is a reference-based multiple sequence alignment (MSA) tool for phyloge
   - [Detailed parameters](#detailed-parameters)
   - [Limitations](#limitations)
 - [Auxiliary scripts for PhyloAln and phylogenetic analyses](#auxiliary-scripts-for-phyloaln-and-phylogenetic-analyses)
-  - [Script to translate sequences: transseq.pl](#transseqpl)
-  - [Script to back-translate sequences: revertransseq.pl](#revertransseqpl)
-  - [Script to align the sequences: alignseq.pl](#alignseqpl)
-  - [Script to concatenate the alignments: connect.pl](#connectpl)
+  - [Script to translate sequences: transseq.py](#transseqpy)
+  - [Script to back-translate sequences: revertransseq.py](#revertransseqpy)
+  - [Script to align the sequences: alignseq.py](#alignseqpy)
+  - [Script to concatenate the alignments: connect.py](#connectpy)
   - [Script to combine each result alignment of different PhyloAln runs: merge_seqs.py](#merge_seqspy)
   - [Script to select the sequences in the files in bulk: select_seqs.py](#select_seqspy)
   - [Script to trim the alignments based on unknown sites in bulk: trim_matrix.py](#trim_matrixpy)
@@ -34,10 +34,9 @@ PhyloAln is a reference-based multiple sequence alignment (MSA) tool for phyloge
 - [Citation](#citation)
 - [Acknowledgments](#acknowledgments)
 - [Questions & Answers](#questions--answers)
-  - [Fail to locate Bio/SeqIO.pm in @INC when installation](#fail-to-locate-bioseqiopm-in-inc-when-installation)
   - [How can I obtain the reference alignments and the final tree?](#how-can-i-obtain-the-reference-alignments-and-the-final-tree)
   - [Does selection of the outgroup influence detection of foreign contamination? How can I choose an appropriate outgroup?](#does-selection-of-the-outgroup-influence-detection-of-foreign-contamination-how-can-i-choose-an-appropriate-outgroup)
-  - [The required memory is too large to run PhyloAln.](#the-required-memory-is-too-large-to-run-PhyloAln)
+  - [The required memory is too large to run PhyloAln.](#the-required-memory-is-too-large-to-run-phyloaln)
   - [The positions of sites in the reference alignments are changed in the output alignments.](#the-positions-of-sites-in-the-reference-alignments-are-changed-in-the-output-alignments)
   - [How can I assemble the paired-end reads?](#how-can-i-assemble-the-paired-end-reads)
   - [Can PhyloAln generate the alignments of multiple-copy genes for gene family analyses?](#can-phyloaln-generate-the-alignments-of-multiple-copy-genes-for-gene-family-analyses)
@@ -49,87 +48,53 @@ PhyloAln is a reference-based multiple sequence alignment (MSA) tool for phyloge
 - python >=3.7.4 (https://www.python.org/downloads/)
 - biopython >=1.77 (>=1.86 for applying Infernal search, https://biopython.org/wiki/Download)
 - hmmer >=3.1 (http://hmmer.org/download.html)
-- mafft >=7.467 (optional for the auxiliary scripts, https://mafft.cbrc.jp/alignment/software/source.html)
-- ete3 >=3.1.2 (optional for the auxiliary scripts, http://etetoolkit.org/download/)
-- perl >=5.26.2 (optional for the auxiliary scripts, https://www.perl.org/get.html)
-- perl-bioperl >=1.7.2 (optional for the auxiliary scripts, https://github.com/bioperl/bioperl-live/blob/master/README.md)
-- perl-parallel-forkmanager >=2.02 (optional for the auxiliary scripts, https://github.com/dluxhu/perl-parallel-forkmanager)
+- mafft >=7.467 (including linsi for alignseq.py and the installation test, https://mafft.cbrc.jp/alignment/software/source.html)
+- ete3 >=3.1.2 (for root_tree.py, prune_tree.py and the installation test, http://etetoolkit.org/download/)
 - mmseqs2 >=16.747c6 (optional for MMseqs2 search, https://github.com/soedinglab/mmseqs2)
 - infernal >=1.1.5 (optional for Infernal search, experimental function, http://eddylab.org/infernal)
 
-After installing these requirements, you can download the latest release of PhyloAln directly from this page or using the command in your computer:  
+After installing the requirements, download the source of PhyloAln or clone the repository.
 ```
 git clone https://github.com/huangyh45/PhyloAln.git
 cd PhyloAln
-git checkout v1.2.1   # switch to the latest stable release version
 ```
-If your computer needs execute permissions to run the programs, such as the Linux or macOS system, you should first run the command :  
+On Linux or macOS, set execute permissions if necessary.
 ```
-chmod -R +x /your/PhyloAln/path/   # the absolute path of 'PhyloAln' directory in the above commands
+chmod +x PhyloAln lib/assemble.py scripts/*.py tests/run_test.py
 ```
-Then, you can test if PhyloAln has been available using the commands:   
+From a fresh copy of the PhyloAln directory, add the programs to your PATH and test the installation.
 ```
-cd /your/PhyloAln/path/  
-export PATH=$PATH:/your/PhyloAln/path/:/your/PhyloAln/path/scripts  
-bash tests/run_test.sh
+export PATH="$PWD:$PWD/scripts:$PATH"
+PhyloAln --version
+python3 tests/run_test.py
 ```
-When you see "Successfully installed" at the end of the screen output, PhyloAln and all its auxiliary scripts has been successfully installed and available.  
-If the test fails, you should check if the requirements have been successfully installed and executable in the current environment.  
-After test, you can manually delete all the newly generated files, or run the command to delete them:  
-```
-rm -rf alignseq.log all.block all.fas list tests/run_test.config tests/PhyloAln_* tests/aln tests/ref/*.fas tests/ref/*.index
-```
-##### Full usage experience
-If you have installed [IQ-TREE](http://www.iqtree.org/#download) and want to experience the usage of all the scripts with real examples through a simple phylogenomic flow after installation, you can run the commands (it will spend some minutes):  
-```
-bash tests/run_test.sh full
-```
-After running, you can manually delete all the newly generated files, or run the command to delete them:  
-```
-rm -rf alignseq.log all.block all.fas list tests/run_test.config tests/PhyloAln_* tests/aln tests/ref/*.fas tests/ref/*.index
-```
+The test prints "Successfully installed" when it passes. If it fails, check that the requirements are available in the current environment.
+
 #### 2) Installation using Conda
-PhyloAln has been provided on [Bioconda](https://bioconda.github.io/recipes/phyloaln/README.html), run the command to install it:  
+To install PhyloAln from [Bioconda](https://bioconda.github.io/recipes/phyloaln/README.html) in a new Conda environment, run
 ```
-conda install phyloaln
+conda create -n phyloaln -c conda-forge -c bioconda phyloaln
+conda activate phyloaln
+PhyloAln --version
 ```
-If your base environment of Conda has installed amounts of packages, Conda may be hard to manage the packages when installing PhyloAln. In this case, you can install the requirements in a newly created Conda environment using this command:  
-```
-conda install -m -n your_env phyloaln
-```
-and activate your environment before using PhyloAln:  
-```
-conda activate your_env
-```
-If the installation spends too much time, you can try to install the requirements and all their dependencies with fixed but not latest version. Download the [Conda configure file of requirements with fixed version](https://github.com/huangyh45/PhyloAln/releases/download/v0.1.0/requirement_fix.txt), and install these requirements using the command:  
-```
-conda install (-m -n your_env) --file requirement_fix.txt
-```
-Then, you can install PhyloAln using the command:  
-```
-conda install (-n your_env) phyloaln
-```
-For MMseqs2 and/or Infernal search (version ≥ 1.2.0), you need to additionally install MMseqs2, Infernal, and biopython >=1.86, using this command with optional contents in the parentheses:
-```
-conda install (-m -n your_env) phyloaln (mmseqs2 infernal 'biopython>=1.86')
-```
+For MMseqs2 searches, also install MMseqs2. For Infernal searches, install Infernal and Biopython >=1.86.
 
 ### Usage
 
 #### Quick start
-If you have only one reference alignment FASTA file and sequence data from only one source/species, you can use -a to input the reference alignment file, -s to input the species name and -i to input the FASTA/FASTQ sequence/read file(s), like this command:  
+Map reads from one species to a DNA alignment using HMMER (the default).
 ```
-PhyloAln -a reference_alignment_file -s species -i sequence_file1 (sequence_file2 ...) -o output_directory
+PhyloAln -a reference.fa -s species -i reads_1.fq.gz reads_2.fq.gz -o output_directory
 ```
 
-You can also use -c to input a configure file representing information of sequence data from multiple sources/species. The configure file should be tab-separated and like this:  
+For multiple species, write one line per species in `config.tsv` without a header. Separate the species ID from the comma-separated absolute paths with a tab.
 ```
-species1  /absolute/path/sequence_file1
-species2  /absolute/path/sequence_file1,/absolute/path/sequence_file2,...
+species1	/absolute/path/sequence_file1
+species2	/absolute/path/sequence_file1,/absolute/path/sequence_file2
 ```
-If you have a directory containing multiple reference alignment FASTA files with a same suffix, you can use -d to input the directory and -x to input the suffix. The command using multiple reference alignments and multiple sources/species is like this:  
+Use `-d` for a directory of reference alignments and `-x` for their common suffix.
 ```
-PhyloAln -d reference_alignments_directory -c config.tsv -x alignment_file_name_suffix -o output_directory
+PhyloAln -d reference_alignments_directory -c config.tsv -x .fa -o output_directory
 ```
 
 #### A practice using PhyloAln for phylogenomics
@@ -137,54 +102,49 @@ The following practice is for phylogenomics using codon alignments of nuclear si
 ##### 1. obtain the reference orthologous sequences
 You can download the reference sequences from the ortholog database (e.g., [OrthoDB](https://www.orthodb.org/), [OMA](https://omabrowser.org/oma/home/)), or perform *de novo* orthology assignment (e.g., by [OrthoFinder](https://github.com/davidemms/OrthoFinder)). The reference species are recommended to contain one or several outgroup for PhyloAln.
 ##### 2. codon alignment for each ortholog group
-In this step, you can use our auxiliary script [alignseq.pl](#alignseqpl)  
-Run the shell commands:  
+In this step, you can use our auxiliary script [alignseq.py](#alignseqpy).
 ```
-mkdir aln  
-for file in orthogroup/*.fa; do  
-  name=`basename $file`  
-  scripts/alignseq.pl -i $file -o aln/$name -a codon -n 20  
+mkdir aln
+for file in orthogroup/*.fa; do
+  name=$(basename "$file")
+  scripts/alignseq.py -i "$file" -o "aln/$name" -a codon -n 20
 done
 ```
 ##### 3. trim the alignments (optional)
-In this step, you can use the tool [trimAl](https://github.com/inab/trimal)  
-Run the shell commands to trim the codon alignments generated in the above step:  
+You can use [trimAl](https://github.com/inab/trimal) to trim the codon alignments generated in the above step.
 ```
 mkdir ref_aln
-for file in aln/*.aa.fas; do  
-  name=`basename $file .aa.fas`  
-  trimal -in $file -out ref_aln/$name.fa -automated1 -keepheader -backtrans orthogroup/$name.fa
+for file in aln/*.aa.fas; do
+  name=$(basename "$file" .aa.fas)
+  trimal -in "$file" -out "ref_aln/$name.fa" -automated1 -keepheader -backtrans "orthogroup/$name.fa"
 done
 ```
-However, sometimes you would like to directly trim the alignments without considering the codons, like these commands:  
+To trim nucleotide alignments without considering codons, use the following commands and `-m dna` in step 5.
 ```
-mkdir ref_aln  
-for file in aln/*.fa; do  
-  name=`basename $file`  
-  trimal -in $file -out ref_aln/$name -automated1 -keepheader  
+mkdir ref_aln
+for file in aln/*.fa; do
+  name=$(basename "$file")
+  trimal -in "$file" -out "ref_aln/$name" -automated1 -keepheader
 done
 ```
 The reference alignments have been generated here. And you can directly obtain the existing alignments as reference instead of the above three steps, for example, from the published supplementary data.
-##### 4. write the configure of the species and data
-The format of the configure file is TSV and like this:  
-```
-species1  /absolute/path/sequence_file1  
-species2  /absolute/path/sequence_file1,/absolute/path/sequence_file2
-```
+##### 4. prepare the species and sequence file list
+Write `config.tsv` as shown in the [quick start](#quick-start).
 ##### 5. run PhyloAln to map the sequences/reads into the reference alignments
+If you skipped trimming, use `-d aln`.
 ```
-PhyloAln -d ref_aln -c config.tsv -p 20 -m codon -u outgroup (outgroup2 ...)
+PhyloAln -d ref_aln -c config.tsv -p 20 -m codon -u outgroup
 ```
 The output alignments can be trimmed to remove the sites with too many unknown bases using our auxiliary script [trim_matrix.py](#trim_matrixpy), and trimmed to make other editing about gappy or conservative sites using the tool [trimAl](https://github.com/inab/trimal)
 ##### 6. concatenate the alignments into a supermatrix
-This step can be done with our auxiliary script [connect.pl](#connectpl)  
-For codon dataset, you can run it like:  
+This step can be done with our auxiliary script [connect.py](#connectpy).
+For codon alignments use `-c 123`. For other nucleotide alignments omit this option.
 ```
-scripts/connect.pl -i PhyloAln_out/nt_out -f N -b all.block -n -c 123
+scripts/connect.py -i PhyloAln_out/nt_out -f N -b all.block -n -c 123
 ```
-For protein dataset, the command is like:  
+For the translated protein alignments, use
 ```
-scripts/connect.pl -i PhyloAln_out/aa_out -f X -b all.block -n
+scripts/connect.py -i PhyloAln_out/aa_out -f X -b all.block -n
 ```
 ##### 7. reconstruct the phylogenetic tree
 You can build the tree by [IQ-TREE](http://www.iqtree.org/#download) like this:  
@@ -199,35 +159,37 @@ scripts/root_tree.py species_tree.treefile species_tree.rooted.tre outgroup
 Finally you obtain a species tree with NEWICK format here and you can then visualize it or use it in other downstream analyses.
 
 #### A practice using PhyloAln with BUSCO datasets for phylogenomics
-The following practice is for phylogenomics using BUSCO single-copy gene datasets and 20 CPUs with **the versions ≥ 1.2.0**.  
-First, after preparing your sequences, you should find the HMM directory in the BUSCO datasets, such as `busco_downloads/lineages/insecta_odb10/hmms`, as your reference alignments.  
-Now, you can run PhyloAln to map the sequences/reads into the reference alignments.  
+Use the protein HMMs in the BUSCO `hmms` directory to map nucleotide reads. These examples use 20 CPUs.
+
+With `-j hmmer-hmm`, each model's `NAME` must match the filename after removing the suffix given by `-x`. For `insecta_odb10`, use `.hmm`.
 ```
-PhyloAln -d /absolute/path/busco_downloads/lineages/insecta_odb10/hmms -x .hmm -c config.tsv -p 20 -j hmmer-hmm -y -e fast_prot2reads( or prot2trans/prot2genome/prot2reads/prot2prot/gene_prot2xxx)  
+PhyloAln -d /absolute/path/busco_downloads/lineages/insecta_odb10/hmms -x .hmm -c config.tsv -p 20 -j hmmer-hmm -y -e fast_prot2reads
 ```
-For some versions of BUSCO datasets (e.g., OrthoDB v12), the file names (gene IDs with taxonomy level IDs) of the HMM files do not match their query names (only gene IDs without taxonomy level IDs, able to be confirmed through checking the HMM files in text format), which can cause a problem without results in the output files. In this case, you can provide a different suffix to successfully run PhyloAln. For example, you can run PhyloAln with `insecta_odb12` dataset (taxID: 50557) as reference using this command:  
+Check the `NAME` line in an `insecta_odb12` HMM. For example, if `10723at50557.hmm` has `NAME 10723`, use `-x at50557.hmm`. Using `-x .hmm` here leaves `10723at50557` and can give empty alignments.
 ```
-PhyloAln -d /absolute/path/busco_downloads/lineages/insecta_odb12/hmms -x at50557.hmm -c config.tsv -p 20 -j hmmer-hmm -y -e fast_prot2reads( or prot2trans/prot2genome/prot2reads/prot2prot/gene_prot2xxx)  
+PhyloAln -d /absolute/path/busco_downloads/lineages/insecta_odb12/hmms -x at50557.hmm -c config.tsv -p 20 -j hmmer-hmm -y -e fast_prot2reads -o busco_odb12
 ```
-Then, the output alignments are recommended to be trimmed to remove the missing or highly fragmented regions, using our auxiliary script [trim_matrix.py](#trim_matrixpy) or the tool [trimAl](https://github.com/inab/trimal).  
-Subsequently, you can build a tree following step 6-8 in the above practice: [A practice using PhyloAln for phylogenomics](#a-practice-using-phyloaln-for-phylogenomics).
+For MMseqs2, keep `-x at50557.hmm` to get the same locus IDs. Here `-m prot -b` is equivalent to `-e fast_prot2reads`.
+```
+PhyloAln -d /absolute/path/busco_downloads/lineages/insecta_odb12/hmms -x at50557.hmm -c config.tsv -p 20 -j mmseqs-hmm -y -m prot -b -o busco_mmseqs
+```
+Trim missing or fragmented regions with [trim_matrix.py](#trim_matrixpy) or [trimAl](https://github.com/inab/trimal). Then follow steps 6–8 of the [phylogenomics practice](#a-practice-using-phyloaln-for-phylogenomics) using the output directory from your run.
 
 #### A practice using PhyloAln for gene family analysis
 The following practice is for gene family analysis or marker sequence polish using codon alignment of insect COX1 genes as reference, undirected COX1 marker sequences as targets, and 20 CPUs. The idea for this usage is provided by **Yi-Fei Sun**.  
-The commands here will use the easy mode (different modes suitable for different data in different gene family analyses, see [Example commands for different data and common mode for easy use](#example-commands-for-different-data-and-common-mode-for-easy-use)) provided in the versions ≥ 1.1.0.
+The commands here will use the easy mode (different modes suitable for different data in different gene family analyses, see [Example commands for different data and common mode for easy use](#example-commands-for-different-data-and-common-mode-for-easy-use)).
 ##### 1. obtain the reference alignment
 You can download or extract the COX1 reference sequences from the mitochondrial genomes in the NCBI RefSeq database or other places, and then conduct codon alignment.  
-Our auxiliary script [alignseq.pl](#alignseqpl) can be used to conduct the alignment.  
-Run the shell commands:  
-``` 
-scripts/alignseq.pl -i COX1.fa -o COX1.aln.fa -a codon -g 5 -n 20  
+Our auxiliary script [alignseq.py](#alignseqpy) can be used to conduct the alignment.
 ```
-The start and end regions are recommended to be trimed.
-##### 2. run PhyloAln the map the target sequences into the reference alignment
+scripts/alignseq.py -i COX1.fa -o COX1.aln.fa -a codon -g 5 -n 20
+```
+We recommend trimming the start and end regions.
+##### 2. run PhyloAln to map the target sequences into the reference alignment
 ```
 PhyloAln -a COX1.aln.fa -s anything -i targets.fa -e gene_codon2dna -g 5 -p 20  
 ```
-One or several outgroups in the reference alignment can be set with `-u`.
+One or several outgroups in the reference alignment can be set with '-u'.
 ##### 3. trim the result alignment
 The output alignment is recommended to be trimmed to remove the sites with too many gaps and the sequences with short or actually no regions mapped to the reference using our auxiliary script [trim_matrix.py](#trim_matrixpy) like this:  
 ```
@@ -247,20 +209,23 @@ iqtree -s trim_out/aln.fa -B 1000 -T AUTO --threads-max 20 --prefix gene_tree
 ##### 6. root the tree
 You can root the tree with the midpoint outgroup (default) or your provided outgroup using our auxiliary script [root_tree.py](#root_treepy)
 ```
-scripts/root_tree.py gene_tree.treefile gene_tree.rooted.tre (your_provided_outgroup)  
+scripts/root_tree.py gene_tree.treefile gene_tree.rooted.tre
 ```
 Finally you obtain a gene tree with NEWICK format here and you can then visualize it or use it in other downstream analyses.
 
 #### Input
-PhyloAln needs two types of file:  
-- the alignment file(s) with FASTA/STO/HMM/CM format. Trimmed alignments with conservative sites are recommended. Multiple alignment files with the same suffix should be placed into a directory for input.
-- the sequence/read file(s) with FASTA or FASTQ format. Compressed files ending with ".gz" are allowed. Sequence/read files from multiple sources/species should be inputed through a configure file as described in [quick start](#quick-start).
+- Reference alignments (FASTA or Stockholm) or models (HMM or CM). We recommend trimmed alignments of conserved sites.
+- Target sequences or reads in FASTA or FASTQ format, optionally compressed (`.gz`). For multiple species, see the [quick start](#quick-start).
 
 #### Output
-PhyloAln generates new alignment file(s) with FASTA format. Each output alignment in `nt_out` directory is corresponding to each reference alignment file, with the aligned target sequences from the provided sequence/read file(s). If using prot, codon or dna_codon mode, the translated protein alignments will be also generated in `aa_out` directory. These alignments are mainly for phylogenetic analyses and evolutionary analyses using conservative sites.
+`nt_out` contains one FASTA alignment per locus, including direct protein alignments. The `prot`, `codon` and `dna_codon` modes also write translations to `aa_out`.
+
+Use a new output directory for each analysis. To resume, repeat the same command, including `-j` and `-o` if set.
 
 #### Example commands for different data and common mode for easy use
-Notice: the following commands are only recommended according to our practice, and you can manually set the options as you need **without setting `-e/--mode`** if you want to change the specific options listed as follows.
+Replace `[options]` with your input and output arguments. Each `-e` preset overrides the options it sets. To change them, omit `-e` and edit the equivalent command below.
+
+The examples use HMMER by default. With HMMER or Infernal, all `*2genome` presets override `-l` with `200`. MMseqs2 always searches whole targets, so omit `-l`.
 
 Map the reads into the DNA alignments(-e dna2reads):
 ```
@@ -324,11 +289,11 @@ PhyloAln [options] -m codon -n -b -r --merge_len 0 --codon
 ```
 Map the DNA sequences into the DNA alignments for gene family analysis or polish the marker sequences(-e gene_dna2dna):
 ```
-PhyloAln [options] -m dna -b -r -z all -k -w - --merge_len 0
+PhyloAln [options] -m dna -b -r -z all -k -w - --unknow_prot - --merge_len 0
 ```
 Map the directed RNA/cDNA/protein sequences into the RNA/cDNA/protein alignments for gene family analysis or polish the marker sequences(-e gene_rna2rna or -e gene_prot2prot):
 ```
-PhyloAln [options] -m dna -n -b -r -z all -k -w - --merge_len 0
+PhyloAln [options] -m dna -n -b -r -z all -k -w - --unknow_prot - --merge_len 0
 ```
 Map the CDS sequences into the codon alignments for gene family analysis or polish the marker sequences(-e gene_codon2codon):
 ```
@@ -344,7 +309,7 @@ PhyloAln [options] -m prot -b -r -z all -k -w - --unknow_prot - --merge_len 0
 ```
 Map the genome sequences into the DNA alignments for gene family analysis or polish the marker sequences(-e gene_dna2genome):
 ```
-PhyloAln [options] -m dna -b -r -z all -k -w - --merge_len 0 -l 200 --intron_len 20000
+PhyloAln [options] -m dna -b -r -z all -k -w - --unknow_prot - --merge_len 0 -l 200 --intron_len 20000
 ```
 Map the genome sequences into the codon alignments for gene family analysis or polish the marker sequences(-e gene_codon2genome):
 ```
@@ -366,388 +331,331 @@ Map the sequences/reads with STO files as references:
 ```
 PhyloAln [options] -j hmmer-sto
 ```
-Map the sequences/reads with HMM files as references:
+Map nucleotide sequences/reads with protein HMM files as references (one model per file, with `NAME` matching the locus, `aln` for `-a`).
 ```
-PhyloAln [options] -j hmmer-hmm
+PhyloAln [options] -j hmmer-hmm -m prot -y
 ```
-Map the sequences/reads with HMM database files (e.g., PFAM) as references:
+Map nucleotide sequences/reads with a protein HMM database (e.g., Pfam) as reference.
 ```
-PhyloAln [options] -j hmmer-db
+PhyloAln [options] -j hmmer-db -m prot -y
 ```
-Map the sequences/reads based on MMseqs2 (slower but able to accelerate by setting GPU or other parameters, slightly less complete, similarly accurate, and using less storage spaces for temporary files):
+Map nucleotide targets to protein alignments with MMseqs2 (`-j mmseqs` for FASTA or `-j mmseqs-sto` for Stockholm). Use `-m codon` for codon FASTA alignments.
 ```
-PhyloAln [options] -j mmseqs
+PhyloAln [options] -j mmseqs -m prot
 ```
-Map the sequences/reads with CM files as references based on Infernal (for non-coding RNAs from the assembled sequences, experimental function, may cause errors):
+For one or more protein HMMs per file, specify the directory suffix and use `-m prot` for nucleotide targets.
 ```
-PhyloAln [options] -j infernal-cm
+PhyloAln -d hmms -x .hmm -c config.tsv -j mmseqs-hmm -m prot -y
 ```
-Map the long reads with high insertion and deletetion rates into the codon alignments (actually not recommended to use long reads with high error rates):
+For `mmseqs-hmm`, PhyloAln runs `hmmemit` with `-N 64 -a --seed 42` by default and requires `--match-mode 0` with the consensus row.
+
+For protein targets, use `-e prot2prot` or `-m dna` (the default). For translated MMseqs2 searches, `-n` and `--codon` override conflicting strand and frame options in `--mmseqs_esearch_parameters`.
+
+Map sequences or reads with Infernal (experimental). Use `-j infernal-cm` for individual models, `-j infernal-db` for a CM database or `-j infernal-sto` for Stockholm alignments. Infernal searches both strands by default, even with `-n`. Target splitting is discouraged.
+```
+PhyloAln [options] -j infernal-cm -y
+```
+Align long reads at the nucleotide level and then translate the output. High indel rates can disrupt reading frames.
 ```
 PhyloAln [options] -m dna_codon
 ```
-Map the sequences/reads into the concatenated or other long DNA alignments:
+Split a single long DNA alignment (`-a`) for mapping. For codon alignments, use a multiple of 3. Reference splitting is incompatible with `-z all`.
 ```
-PhyloAln [options] ---ref_split_len 1000
+PhyloAln [options] --ref_split_len 1000
 ```
 
 #### Detailed parameters
 ```
-usage: PhyloAln [options] -a reference_alignment_file -s species -i fasta_file -f fasta -o output_directory
-PhyloAln [options] -d reference_alignments_directory -c config.tsv -f fastq -o output_directory
+usage: PhyloAln [options] (-a FILE | -d DIR [-x SUFFIX]) (-s SPECIES -i FILE [FILE ...] | -c CONFIG)
+
+PhyloAln v1.3
 
 A program to directly generate multiple sequence alignments from FASTA/FASTQ files based on reference alignments for phylogenetic analyses.
 Citation: Huang Y-H, Sun Y-F, Li H, Li H-S, Pang H. 2024. MBE. 41(7):msae150. https://doi.org/10.1093/molbev/msae150
 
 options:
   -h, --help            show this help message and exit
-  -a ALN, --aln ALN     the single reference FASTA alignment file, or STO(for search mode: hmmer-sto, mmseqs-sto or
-                        infernal-sto)/HMM(for search mode: hmmer-hmm or hmmer-db)/CM(for search mode: infernal-cm or
-                        infernal-db) file
+  -a ALN, --aln ALN     single reference file (FASTA, Stockholm, HMM or CM)
   -d ALN_DIR, --aln_dir ALN_DIR
-                        the directory containing all the reference FASTA alignment files or STO/HMM/CM files
+                        directory of reference files with a common suffix (use -x)
   -x ALN_SUFFIX, --aln_suffix ALN_SUFFIX
-                        the suffix of the reference FASTA alignment files when using "-d"(default:.fa)
+                        reference file suffix for -d (default: .fa)
   -s SPECIES, --species SPECIES
-                        the studied species ID for the provided FASTA/FASTQ files(-i)
+                        species ID for the input files supplied with -i
   -i INPUT [INPUT ...], --input INPUT [INPUT ...]
-                        the input FASTA/FASTQ file(s) of the single species(-s), compressed files ending with ".gz" are
-                        allowed
+                        one or more FASTA/FASTQ files for a single species (-s). Files ending in .gz are supported
   -c CONFIG, --config CONFIG
-                        the TSV file with the format of 'species sequence_file(s)(absolute path, files separated by
-                        commas)' per line for multiple species
+                        headerless TSV with one row per species. Separate the species ID and comma-separated absolute
+                        file paths with a tab
   -f {guess,fastq,fasta}, --file_format {guess,fastq,fasta}
-                        the file format of the provided FASTA/FASTQ files(default:guess)
+                        input sequence format (default: guess)
   -o OUTPUT, --output OUTPUT
-                        the output directory containing the results(default:PhyloAln_out)
-  -p CPU, --cpu CPU     maximum threads to be totally used in parallel tasks(default:8)
-  --parallel PARALLEL   number of parallel tasks for each alignments, number of CPUs used for single alignment will be
-                        automatically calculated by '--cpu / --parallel'(default:the smaller value between number of
-                        alignments and the maximum threads to be used)
+                        output directory (default: PhyloAln_out)
+  -p CPU, --cpu CPU     CPU budget for parallel tasks (default: 8)
+  --parallel PARALLEL   number of alignments to process in parallel, sharing the CPU budget (default and maximum: the
+                        smaller of the alignment count and --cpu)
   -e {dna2reads,prot2reads,codon2reads,fast_dna2reads,fast_prot2reads,fast_codon2reads,dna2trans,prot2trans,codon2trans,dna2genome,prot2genome,codon2genome,rna2rna,prot2prot,codon2codon,gene_dna2dna,gene_rna2rna,gene_codon2codon,gene_codon2dna,gene_prot2prot,gene_prot2dna,gene_dna2genome,gene_codon2genome,gene_prot2genome}, --mode {dna2reads,prot2reads,codon2reads,fast_dna2reads,fast_prot2reads,fast_codon2reads,dna2trans,prot2trans,codon2trans,dna2genome,prot2genome,codon2genome,rna2rna,prot2prot,codon2codon,gene_dna2dna,gene_rna2rna,gene_codon2codon,gene_codon2dna,gene_prot2prot,gene_prot2dna,gene_dna2genome,gene_codon2genome,gene_prot2genome}
-                        the common mode to automatically set the parameters for easy use(**NOTICE: if you manually set
-                        those parameters, the parameters you set will be ignored and covered! See
-                        https://github.com/huangyh45/PhyloAln/blob/main/README.md#example-commands-for-different-data-
-                        and-common-mode-for-easy-use for detailed parameters)
+                        preset that overrides the options it sets (see README for examples)
   -m {dna,prot,codon,dna_codon}, --mol_type {dna,prot,codon,dna_codon}
-                        the molecular type of the reference alignments(default:dna, 'dna' suitable for nucleotide-to-
-                        nucleotide or protein-to-protein alignment, 'prot' suitable for protein-to-nucleotide alignment,
-                        'codon' and 'dna_codon' suitable for codon-to-nucleotide alignment based on protein and
-                        nucleotide alignments respectively)
+                        dna for direct nucleotide or protein alignment (default), prot for nucleotide targets with
+                        protein references, codon for translated codon FASTA, dna_codon to translate after alignment
   -g GENCODE, --gencode GENCODE
-                        the genetic code used in translation(default:1 = the standard code, see
-                        https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi)
+                        genetic code for translation (default: 1, standard code). See
+                        https://www.ncbi.nlm.nih.gov/Taxonomy/Utils/wprintgc.cgi
   --ref_split_len REF_SPLIT_LEN
-                        If provided, split the reference alignments longer than this length into short alignments with
-                        this length, ~1000 may be recommended for concatenated alignments, and codon alignments should be
-                        able to be devided by 3
+                        segment length for a single FASTA reference (-a, hmmer or mmseqs)
   -l SPLIT_LEN, --split_len SPLIT_LEN
-                        If provided, split the sequences longer than this length into short sequences with this length,
-                        200 may be recommended for long genomic reads or sequences
+                        target window length (default: off, unavailable with MMseqs2)
   --split_slide SPLIT_SLIDE
-                        the slide to split the sequences using sliding window method(default:half of '--split_len')
-  -j {mmseqs,mmseqs-sto,hmmer,hmmer-sto,hmmer-hmm,hmmer-db,infernal-sto,infernal-cm,infernal-db}, --search_mode {mmseqs,mmseqs-sto,hmmer,hmmer-sto,hmmer-hmm,hmmer-db,infernal-sto,infernal-cm,infernal-db}
-                        the mode to set the search tool and reference alignment format(default:hmmer, the Infernal search
-                        modes are experimental, sometimes failing to read the search results through biopython)
-  -n, --no_reverse      not to prepare and search the reverse strand of the sequences, recommended for searching protein
-                        or CDS sequences
-  --codon               to prepare and search only the first position of the sequences, recommended for searching codon
-                        sequences
+                        step between target windows (default: half of -l)
+  -j {mmseqs,mmseqs-sto,mmseqs-hmm,hmmer,hmmer-sto,hmmer-hmm,hmmer-db,infernal-sto,infernal-cm,infernal-db}, --search_mode {mmseqs,mmseqs-sto,mmseqs-hmm,hmmer,hmmer-sto,hmmer-hmm,hmmer-db,infernal-sto,infernal-cm,infernal-db}
+                        search tool and reference format (default: hmmer for FASTA). Infernal is experimental
+  -n, --no_reverse      skip reverse strands in HMMER and translated MMseqs2 searches
+  --codon               translate only forward frame 1 for coding sequence targets. Implies -n
   --merge_len MERGE_LEN
-                        merge the redundant reads/sequences with the length not larger than this value to speed up search
-                        and mapping, which will consume some memory(default:250, set it as 0 to disable this step and
-                        speed up file reading, especially when no redundant sequences are believed, such as the assembled
-                        sequences or the long sequences without being splitted)
+                        merge identical target sequences up to this length before HMMER or Infernal searches (default:
+                        250, 0 disables merging)
   --merge_storage MERGE_STORAGE
-                        maximum data size (Gb) to be merged in a batch, which will influence but not directly equal to
-                        the memory to be used(default:50.00)
+                        batch size for merging, in billions of sequence characters (default: 50.00). This setting does
+                        not cap memory use
   --mmseqs_convertmsa_parameters MMSEQS_CONVERTMSA_PARAMETERS [MMSEQS_CONVERTMSA_PARAMETERS ...]
-                        the parameters when using MMseqs2 convertmsa for reference preparation, with the format of '
-                        --xxx' of each parameter, in which space is required(default:[' --identifier-field', '0'])
+                        MMseqs2 convertmsa options (default: --identifier-field 0)
   --mmseqs_msa2profile_parameters MMSEQS_MSA2PROFILE_PARAMETERS [MMSEQS_MSA2PROFILE_PARAMETERS ...]
-                        the parameters when using MMseqs2 msa2profile for reference preparation, with the format of '
-                        --xxx' of each parameter, in which space is required(default:[' --match-mode', '1'])
+                        MMseqs2 msa2profile options (default for alignments: --match-mode 1)
   --mmseqs_esearch_parameters MMSEQS_ESEARCH_PARAMETERS [MMSEQS_ESEARCH_PARAMETERS ...]
-                        the parameters when using MMseqs2 easy-search for mapping the sequences, with the format of '
-                        --xxx' of each parameter, in which space is required(default:[' --min-length', '12', ' --strand',
-                        '2', ' -e', '0.1'])
+                        MMseqs2 easy-search options (default: --min-length 12 --strand 2 -e 0.1)
   --hmmbuild_parameters HMMBUILD_PARAMETERS [HMMBUILD_PARAMETERS ...]
-                        the parameters when using HMMER hmmbuild for reference preparation, with the format of ' --xxx'
-                        of each parameter, in which space is required(default:[])
+                        additional HMMER hmmbuild options for FASTA or Stockholm references (default: none)
   --hmmsearch_parameters HMMSEARCH_PARAMETERS [HMMSEARCH_PARAMETERS ...]
-                        the parameters when using HMMER hmmsearch/hmmscan for mapping the sequences, with the format of '
-                        --xxx' of each parameter, in which space is required(default:[])
+                        additional HMMER hmmsearch or hmmscan options (default: none)
   --hmmemit_parameters HMMEMIT_PARAMETERS [HMMEMIT_PARAMETERS ...]
-                        the parameters when using HMMER hmmemit for reference preparation, with the format of ' --xxx' of
-                        each parameter, in which space is required(default:[' -N', '15', ' -a'])
+                        hmmemit options (HMMER default: -N 15 -a)
   --cmbuild_parameters CMBUILD_PARAMETERS [CMBUILD_PARAMETERS ...]
-                        the parameters when using Infernal cmbuild for reference preparation, with the format of ' --xxx'
-                        of each parameter, in which space is required(default:[' -F'])
+                        Infernal cmbuild options for reference preparation (default: -F)
   --cmcalibrate_parameters CMCALIBRATE_PARAMETERS [CMCALIBRATE_PARAMETERS ...]
-                        the parameters when using Infernal cmcalibrate for mapping the sequences, with the format of '
-                        --xxx' of each parameter, in which space is required(default:[])
+                        additional Infernal cmcalibrate options for reference preparation (default: none)
   --cmsearch_parameters CMSEARCH_PARAMETERS [CMSEARCH_PARAMETERS ...]
-                        the parameters when using Infernal cmsearch/cmscan for mapping the sequences, with the format of
-                        ' --xxx' of each parameter, in which space is required(default:[])
+                        additional Infernal cmsearch or cmscan options (default: none)
   --cmemit_parameters CMEMIT_PARAMETERS [CMEMIT_PARAMETERS ...]
-                        the parameters when using Infernal cmemit for reference preparation, with the format of ' --xxx'
-                        of each parameter, in which space is required(default:[' -N', '15', ' -a', ' --dna'])
+                        Infernal cmemit sampling options (default: -N 15 -a --dna)
   --emit_sample_num EMIT_SAMPLE_NUM
-                        the number of times to run hmmemit/cmemit to generate a consensus sequence for constructing
-                        reference alignments(default:10)
+                        consensus samples per model for HMMER or Infernal (default: 10)
   --infernal_no_replace
-                        not to replace Us with Ts when reading the Infernal search results for mapping the RNA sequences
-                        with Us
-  --trim_pos TRIM_POS   maximum terminal positions to be considered to be trimmed at the start and end based on the
-                        reference alignments, this length is the number of amino acids when the '-m' is 'prot' or
-                        'codon'(default:5)
+                        retain U instead of converting it to T when reading Infernal search results
+  --trim_pos TRIM_POS   maximum positions to trim at either end (default: 5, measured in amino acids for prot and
+                        codon)
   --extend_pos EXTEND_POS
-                        maximim positions to try to extend at the start and end based on the reference alignments when
-                        terminal positions are not trimmed, this length is the number of amino acids when the '-m' is
-                        'prot' or 'codon'(default:0 = not to extend)
-  --pos_freq POS_FREQ   minimum position frequency based on the reference alignment when trim and extend the terminal
-                        positions(default:0.20)
-  -b, --no_assemble     not to assemble the raw sequences based on overlap regions
+                        maximum positions to extend at an untrimmed end (default: 0, measured in amino acids for prot
+                        and codon)
+  --pos_freq POS_FREQ   minimum reference site frequency for trimming and extending ends (default: 0.20)
+  -b, --no_assemble     disable overlap-based assembly
   --overlap_len OVERLAP_LEN
-                        minimum overlap length when assembling the raw sequences(default:30)
+                        minimum overlap length for assembly (default: 30)
   --overlap_pident OVERLAP_PIDENT
-                        minimum overlap percent identity when assembling the raw sequences(default:98.00)
-  -t, --no_out_filter   not to filter the foreign or no-signal sequences based on conservative score
+                        minimum overlap percent identity for assembly (default: 98.00)
+  -t, --no_out_filter   disable filtering of foreign or low-signal sequences by conservation score
   -u OUTGROUP [OUTGROUP ...], --outgroup OUTGROUP [OUTGROUP ...]
-                        the outgroup species for foreign or no-signal sequences detection(default:all the sequences in
-                        the alignments with all sequences as ingroups)
+                        outgroup species for the conservation filter (default: all reference sequences)
   --ingroup INGROUP [INGROUP ...]
-                        the ingroup species for score calculation in foreign or no-signal sequences detection(default:all
-                        the sequences when all sequences are set as outgroups; all other sequences except the outgroups)
-  -q SEP, --sep SEP     the separate symbol between species name and gene identifier in the sequence headers of the
-                        alignments(default:.)
+                        ingroup species for the conservation filter (default: references outside the outgroup, or all
+                        if all are outgroups)
+  -q SEP, --sep SEP     separator between species and gene IDs in alignment headers (default: .)
   --outgroup_weight OUTGROUP_WEIGHT
-                        the weight coefficient to adjust strictness of the foreign or no-signal sequence filter, small
-                        number or decimal means ralaxed criterion (default:0.90, 1 = not adjust)
+                        outgroup score weight for the conservation filter (default: 0.90, smaller values relax
+                        filtering)
   --intron_len INTRON_LEN
-                        If provided, try to connect the target fragments with the distance within this value, 20000 may
-                        be recommended for long genomic reads or sequences with introns
+                        maximum distance for joining target fragments across introns. Use with -b and -z all,
+                        expression or length (default: off, 20000 for gene_*2genome presets)
   -r, --no_cross_species
-                        not to remove the cross contamination for multiple species
+                        disable cross-contamination filtering between species
   --cross_overlap_len CROSS_OVERLAP_LEN
-                        minimum overlap length when cross contamination detection(default:30)
+                        minimum overlap length for cross-contamination detection (default: 30)
   --cross_overlap_pident CROSS_OVERLAP_PIDENT
-                        minimum overlap percent identity when cross contamination detection(default:98.00)
-  --min_exp MIN_EXP     minimum expression value when cross contamination detection(default:0.20)
+                        minimum overlap percent identity for cross-contamination detection (default: 98.00)
+  --min_exp MIN_EXP     minimum expression for cross-contamination detection (default: 0.20)
   --min_exp_fold MIN_EXP_FOLD
-                        minimum expression fold when cross contamination detection(default:5.00)
+                        minimum expression fold change for cross-contamination detection (default: 5.00)
   -w UNKNOW_SYMBOL, --unknow_symbol UNKNOW_SYMBOL
-                        the symbol representing unknown bases (nucleotides or amino acids dependent on the input
-                        FASTA/FASTQ files) for missing regions(default:N)
+                        single character for missing sites in nt_out (default: N)
   --unknow_prot UNKNOW_PROT
-                        the symbol representing unknown translated amino acids for missing regions(default:X)
+                        single character for missing translated amino acids in aa_out (default: X)
   -z {consensus,consensus_strict,all,expression,length}, --final_seq {consensus,consensus_strict,all,expression,length}
-                        the mode to output the sequences(default:consensus, 'consensus' means selecting most common bases
-                        from all sequences, 'consensus_strict' means only selecting the common bases and remaining the
-                        different bases unknow, 'all' means remaining all sequences, 'expression' means the sequence with
-                        highest read counts after assembly, 'length' means sequence with longest length
-  -y, --no_ref          not to output the reference sequences
-  -k, --keep_seqid      keep original sequence IDs in the output alignments instead of renaming them based on the species
-                        ID, not recommended when the output mode is 'consensus'/'consensus_strict' or the assembly step
-                        is on
+                        output per species (default: consensus). consensus selects the most common bases,
+                        consensus_strict masks conflicts, all keeps all surviving sequences, expression selects the
+                        highest read count and length selects the longest sequence
+  -y, --no_ref          omit reference sequences from the output. Recommended for prebuilt HMM or CM models
+  -k, --keep_seqid      keep original target IDs with -b and non-consensus output. Otherwise append source IDs to the
+                        generated FASTA headers
   --info_max_seqs INFO_MAX_SEQS
-                        maximum target sequence number of each species to record target sequence information, smaller
-                        number means using less memory, it will be ignored when '-k'/'--keep_seqid' is on(default:5000)
+                        limit on the number of target sequences per species for tracking sequence information
+                        (default: 5000, ignored with -k)
   -v, --version         show program's version number and exit
 
-Written by Yu-Hao Huang (2023-2026) huangyh45@mail3.sysu.edu.cn
+Written by Yu-Hao Huang (2023-2026) huangyh45@giz.gd.cn
 ```
-**Note：a few parameters of current version (≥1.2.0) have been changed compared with the previous versions, which include that `--low_mem` has been discarded, 'large_fasta' has been discarded from `-f/--file_format`, and `-w/--unknow_symbol` only controls the unknown bases in `nt_out` directory！**
 
 #### Limitations
-- PhyloAln is only designed for phylogenetic analyses and evolutionary analyses with reference-based conservative sites, and thus cannot perform *de novo* assembly due to non-conservative sites and sites not covered in the reference alignments. The unmapped sites will be ignored.
-- We prioritize the flexibility of PhyloAln and thus did not provide the upstream steps of collecting the reference sequences and generating the reference alignments, and the downstream phylogenetic analyses. But you can use the auxiliary scripts to help preparation and perform downstream analyses.
-- In current version, the runtime of PhyloAln can be further improved. Specially, speed and memory usage may be influenced by the numbers of the reference alignments and the numbers of the target sequences/reads. A version with optional accessories using C or other rapid languages may be developed in the future. Faster sequence search tools may also be a candidate to be integrated into PhyloAln as an option to speed up the alignments.
+- PhyloAln aligns conserved sites covered by the reference. It ignores unmapped sites and cannot perform *de novo* assembly.
+- Prepare reference alignments and infer trees separately, as in the [phylogenomics practice](#a-practice-using-phyloaln-for-phylogenomics).
+- Run time and memory depend on the number and size of the references and targets.
 
-###  Auxiliary scripts for PhyloAln and phylogenetic analyses
+### Auxiliary scripts for PhyloAln and phylogenetic analyses
 
-#### transseq.pl
-Requirements:  
-- perl >=5.26.2
-- perl-bioperl >=1.7.2
-- perl-parallel-forkmanager >=2.02
+All scripts require Python >=3.7.4. For help, put `-h` or `--help` first.
 
-```
-perl scripts/transseq.pl  
-Translate nucleotide sequences in a file to amino acid sequences.  
-  
-Usage:   
--i   input nucleotide sequences file  
--o   output amino acid sequences file  
--g   genetic code(default=1, invertebrate mitochondrion=5)  
--t   symbol of termination(default='*')  
--c   if translate incomplete codons into 'X'(default=no)  
--a   if translate all six ORF(default=no)  
--n   num threads(default=1)  
--l   log file(default='transseq.log')  
--h   this help message  
-  
-Example:  
-transseq.pl -i ntfile -o aafile -g gencode -t termination -c 1 -a 1 -n numthreads -l logfile  
-  
-Written by Yu-Hao Huang (2017-2024) huangyh45@mail3.sysu.edu.cn
-```
-
-#### revertransseq.pl
-Requirements:  
-- perl >=5.26.2
-- perl-bioperl >=1.7.2
-- perl-parallel-forkmanager >=2.02
+#### transseq.py
+Requires Biopython >=1.77.
 
 ```
-perl scripts/revertransseq.pl  
-Used the aligned translated sequences in a file as blueprint to aligned nucleotide sequences, which means reverse-translation.  
-  
-Usage:   
--i   input nucleotide sequences file or files(separated by ',')  
--b   aligned amino acid sequences file translated by input file as blueprint  
--o   output aligned nucleotide sequences file  
--g   genetic code(default=1, invertebrate mitochondrion=5)  
--t   symbol of termination in blueprint(default='*')  
--n   num threads(default=1)  
--l   log file(default='revertransseq.log')  
--h   this help message  
-  
-Example:  
-revertransseq.pl -i ntfile1,ntfile2,ntfile3 -b aafile -o alignedfile -g gencode -t termination -n numthreads -l logfile  
-  
-Written by Yu-Hao Huang (2017-2024) huangyh45@mail3.sysu.edu.cn
+scripts/transseq.py -h
+Translate nucleotide sequences in a file to amino acid sequences.
+
+Usage: scripts/transseq.py -i nt.fa -o aa.fa [options]
+-i   input nucleotide FASTA file
+-o   output amino acid FASTA file
+-g   genetic code (default: 1, invertebrate mitochondrion: 5)
+-t   symbol of termination (default: '*')
+-c 0|1   translate an incomplete final codon into 'X' (default: 0)
+-a 0|1   write six frames in order 0, 1, 2, -1, -2, -3 (default: 0, frame 0 only)
+-n   number of workers (default: 1)
+--ordered   write records in input order with multiple workers
+-l   append to this log file (default: transseq.log, use '-' for stdout)
+-h, --help   show this help message and exit
+
+Example:
+scripts/transseq.py -i nt.fa -o aa.fa -g 5 -t X -c 1 -a 1 -n 2 -l transseq.log
+
+Written by Yu-Hao Huang (2017-2024) huangyh45@giz.gd.cn
 ```
 
-#### alignseq.pl
-Requirements:  
-- perl >=5.26.2
-- mafft >=7.467
-- transseq.pl
-- revertransseq.pl
+#### revertransseq.py
+Requires Biopython >=1.77.
 
 ```
-perl scripts/alignseq.pl  
-Align sequences in a file by mafft.  
-Requirement: mafft  
-  
-Usage:   
--i   input sequences file  
--o   output sequences file  
--a   type of alignment(direct/translate/codon/complement(experimental)/ncRNA(experimental), default='direct', 'translate' means alignment of translation of sequences)  
--g   genetic code(default=1, invertebrate mitochondrion=5)  
--t   symbol of termination(default='X', mafft will clean '*')  
--c   if translate incomplete codons into 'X'(default=no)  
--m   if delete the intermediate files, such as translated files and aligned aa files(default=no)  
--f   the folder where mafft/linsi is, if mafft/linsi had been in PATH you can ignore this parameter  
--n   num threads(default=1)  
--l   log file(default='alignseq.log')  
--h   this help message  
-  
-Example:  
-alignseq.pl -i inputfile -o outputfile -a aligntype -g gencode -t termination -c 1 -m 1 -f mafftfolder -n numthreads -l logfile  
-  
-Written by Yu-Hao Huang (2017-2024) huangyh45@mail3.sysu.edu.cn
+scripts/revertransseq.py -h
+Reverse-translate an aligned amino acid FASTA to aligned nucleotide sequences.
+
+Usage: scripts/revertransseq.py -i nt.fa -b aligned-aa.fa -o aligned-nt.fa [options]
+-i   nucleotide FASTA files or directories, separated by commas
+-b   aligned amino acid FASTA to use as the blueprint
+-o   output aligned nucleotide FASTA file
+-g   genetic code (default: 1, invertebrate mitochondrion: 5)
+-t   symbol of termination in the blueprint (default: '*')
+-n   number of workers (default: 1)
+--ordered   write records in blueprint order with multiple workers
+-l   append to this log file (default: revertransseq.log, use '-' for stdout)
+-h, --help   show this help message and exit
+
+Example:
+scripts/revertransseq.py -i nt1.fa,nt2.fa -b aligned-aa.fa -o aligned-nt.fa -g 5 -t X -n 2 -l revertransseq.log
+
+Written by Yu-Hao Huang (2017-2024) huangyh45@giz.gd.cn
 ```
 
-#### connect.pl
-Requirements:  
-- perl >=5.26.2
-- perl-bioperl >=1.7.2
+#### alignseq.py
+Requires MAFFT >=7.467. The `translate` and `codon` modes also require Biopython >=1.77.
 
 ```
-perl scripts/connect.pl  
-Concatenate multiple alignments into a matrix.  
-  
-Usage:   
--i   directory containing input FASTA alignment files  
--o   output concatenated FASTA alignment file  
--t   type of input format(phyloaln/orthograph/blastsearch, default='phyloaln', also suitable for the format with same species name in all alignments, but the name shuold not contain separate symbol)  
--f   the symbol to fill the sites of absent species in the alignments(default='-')  
--s   the symbol to separate the sequences name and the first space is the species name in the 'phyloaln' format(default='.')  
--x   the suffix of the input FASTA alignment files(default='.fa')  
--b   the block file of the positions of each alignments(default=not to output)  
--n   output the block file with NEXUS format, suitable for IQ-TREE(default=no)  
--c   the codon positions to be written in the block file(default=no codon position, '123' represents outputing all the three codon positions, '12' represents outputing first and second positions)  
--l   the list file with all the involved species you want to be included in the output alignments, one species per line(default=automatically generated, with all species found at least once in all the alignments)  
--h   this help message  
-  
-Example:  
-connect.pl -i inputdir -o outputfile -t inputtype -f fillsymbol -s separate -x suffix -b block1file -n -c codonpos -l listfile  
-  
-Written by Yu-Hao Huang (2018-2024) huangyh45@mail3.sysu.edu.cn  
+scripts/alignseq.py -h
+Align sequences in a file with MAFFT.
+
+Usage: scripts/alignseq.py -i input.fa -o output.fa [options]
+-i   input sequences file
+-o   output sequences file
+-a   alignment type (direct/translate/codon/complement (experimental)/ncRNA (experimental), default: direct)
+     translate aligns amino acid translations and codon also back-translates
+     ncRNA requires MXSCARNA
+-g   genetic code (default: 1, invertebrate mitochondrion: 5)
+-t   symbol of termination (default: 'X')
+-c 0|1   translate an incomplete final codon to 'X' in translate or codon (default: 0)
+-m 0|1   delete intermediate amino acid files on success (default: 0)
+-f   folder containing the MAFFT executables (default: use PATH)
+-n   number of threads (default: 1)
+-l   append to this log file (default: alignseq.log, use '-' for stdout)
+-h, --help   show this help message and exit
+
+Example:
+scripts/alignseq.py -i input.fa -o output.fa -a codon -g 5 -m 1 -n 2
+
+Written by Yu-Hao Huang (2017-2024) huangyh45@giz.gd.cn
+```
+
+#### connect.py
+```
+scripts/connect.py -h
+Concatenate multiple alignments into a matrix.
+
+Usage: scripts/connect.py -i inputdir [options]
+-i   directory containing input FASTA alignments
+-o   output concatenated FASTA alignment (default: all.fas)
+-t   input format: phyloaln, orthograph or blastsearch (default: phyloaln)
+-f   fill symbol for absent species (default: -)
+-s   separator between species and sequence name in phyloaln IDs (default: .)
+-x   input FASTA suffix (default: .fa)
+-b   output partition file with the positions of each alignment (default: none)
+-n   write the -b partition file in NEXUS format for IQ-TREE
+-c   codon positions for -b (digits 1, 2, 3 only, default: whole loci)
+-l   species file, one per line in output order
+     (default: sort all species by name and save them to 'list')
+-h, --help   show this help message and exit
+
+Example:
+scripts/connect.py -i inputdir -o all.fas -f N -b all.block -n -c 123
+
+Written by Yu-Hao Huang (2018-2024) huangyh45@giz.gd.cn
 ```
 
 #### merge_seqs.py
-Requirements:
-- python >=3.7.4
-
-The script can be used to merge the output alignments in different PhyloAln output directories with the same reference alignments, for example, for data of different batches.  
-Usage:  
+Merge the output alignments of different PhyloAln runs with the same reference alignments. Use a new output directory.
+Usage:
 ```
-scripts/merge_seqs.py output_dir PhyloAln_dir1 PhyloAln_dir2 (PhyloAln_dir3 ...)
+scripts/merge_seqs.py output_dir PhyloAln_dir1 [PhyloAln_dir2 ...]
 ```
 
 #### select_seqs.py
-Requirements:
-- python >=3.7.4
-
-The script can be used to select or exclude a list of species (first space separated by separate_symbol from the sequence name) or sequences (the sequence name) from the sequence FASTA files with the same suffix in a directory and output the managed sequence files to a new diretory.  
-Usage:  
+Select species or sequence IDs given as a comma-separated list. The suffix and separator default to `.fa` and `.`. To exclude the listed names, supply `yes` as the last argument.
+Usage:
 ```
-scripts/select_seqs.py input_dir selected_species_or_sequences(separated by comma) output_dir fasta_suffix(default='.fa') separate_symbol(default='.') if_list_for_exclusion(default=no)
+scripts/select_seqs.py input_dir names output_dir [suffix [separator [exclude]]]
 ```
 
 #### trim_matrix.py
-Requirements:
-- python >=3.7.4
-
-The script can be used to trim first the colomns (sites) and/or then the rows (sequences) in the sequence matrixes in FASTA files with the same suffix in a directory based on the unknown sites and output the managed sequence files to a new diretory.  
-Usage:  
+Trim columns and then rows by the number (≥1) or fraction (<1) of known sites. The defaults are `X` for unknown sites, `0.5` for columns, `0` for rows and `.fa` for the suffix.
+Usage:
 ```
-scripts/trim_matrix.py input_dir output_dir unknown_symbol(default='X') known_number(>=1)_or_percent(<1)_for_columns(default=0.5) known_number(>=1)_or_percent(<1)_for_rows(default=0) fasta_suffix(default='.fa')
+scripts/trim_matrix.py input_dir output_dir [unknown [columns [rows [suffix]]]]
 ```
 
 #### root_tree.py
-Requirements:
-- python >=3.7.4
-- ete3 >=3.1.2
+Requires ETE3 >=3.1.2.
 
-The script can be used to root the tree with NEWICK format by ETE 3 package and output the rooted NEWICK tree file.  
-Usage:  
+Root a NEWICK tree at the midpoint by default, or supply one or more outgroup names separated by commas.
+Usage:
 ```
-scripts/root_tree.py input.nwk output.nwk outgroup/outgroups(default=the midpoint outgroup, separated by comma)
+scripts/root_tree.py input.nwk output.nwk [outgroup]
 ```
 
 #### prune_tree.py
-Requirements:
-- python >=3.7.4
-- ete3 >=3.1.2
+Requires ETE3 >=3.1.2.
 
-The script can be used to prune the tree with NEWICK format by ETE 3 package and output the pruned NEWICK tree file.  
-Usage:  
+Prune a NEWICK tree by giving a leaf name or a comma-separated list of leaves for each clade to remove.
+Usage:
 ```
-scripts/prune_tree.py input.nwk output.nwk seq/seqs(separated by comma)_in_clade1_for_deletion (seq/seqs_in_clade2_for_deletion ...)
+scripts/prune_tree.py input.nwk output.nwk clade1 [clade2 ...]
 ```
 
 #### check_aln.py
-Requirements:
-- python >=3.7.4
-
-The script can be used to assist in checking and finding out the unaligned sequences in the reference alignments in FASTA files with the same suffix in a directory and optionally exlude the unaligned sequences and output the managed alignment files to a new diretory (not recommended, manually checking the warning alignments and managing them are better).  
-Usage:  
+Report sequences with low mean site frequency. Supply an output directory to save the remaining sequences. The defaults are `none`, `0.75`, `-`, `0.6` and `.fa`.
+Usage:
 ```
-scripts/check_aln.py input_dir output_dir(default='none') aver_freq_per_site(default=0.75) gap_symbol(default='-') start_end_no_gap_number(>=1)_or_percent(<1)(default=0.6) fasta_suffix(default='.fa')
+scripts/check_aln.py input_dir [output_dir [frequency [gap [non_gap [suffix]]]]]
 ```
 
 #### test_effect.py
-Requirements:
-- python >=3.7.4
-
-The script can be used to calculate the completeness and percent identity of the alignments in FASTA files with the same suffix in a directory compared with the reference alignments in another directory, mainly for testing the effect of reference-based alignment tools, such as PhyloAln.  
-Usage:  
+Compare completeness and percent identity per alignment and in total. The defaults are `N`, `.` and `.fa`. To match columns, supply comma-separated names shared by both alignments.
+Usage:
 ```
-scripts/test_effect.py reference_dir:ref_species_or_seq_name target_dir:target_species_or_seq_name output_tsv unknown_symbol(default='N') separate(default='.') fasta_suffix(default='.fa') selected_species_or_sequences(separated by comma)
+scripts/test_effect.py reference_dir:ref_name target_dir:target_name output_tsv [unknown [separator [suffix [names]]]]
 ```
 
 ### Citation
@@ -760,41 +668,22 @@ We would like to thank these people for improvement of PhyloAln:
 - **Xin-Hui Xia:** test of installation
 
 ### Questions & Answers
-#### Fail to locate Bio/SeqIO.pm in @INC when installation
-This is because perl module, especially bioperl, have not been successfully installed or in the perl library path, which sometimes occurs when configuration by Conda. You should set or add the perl library path to solve the problem, for example, try this command if you use Conda to install the requirements:  
-```
-export PERL5LIB=/your/Conda/path/lib/perl5/site_perl
-```
-If you install the requirements in a newly created Conda environment, you can try this command:  
-```
-export PERL5LIB=/your/Conda/path/envs/your_env/lib/perl5/site_perl
-```
-You can also add the perl library path in the Conda config to avoid set it each time you run, using the command: 
-```
-conda env config vars set PERL5LIB=/your/Conda/path/lib/perl5/site_perl
-```
-or  
-```
-conda env config vars set -n your_env PERL5LIB=/your/Conda/path/envs/your_env/lib/perl5/site_perl
-```
-In addition, you can try mamba or other tools to install the requirements.
 #### How can I obtain the reference alignments and the final tree?
-We do not provide the upstream preparation of the reference alignments and the downstream phylogenetic analyses in PhyloAln. You can manually collect the reference sequences, align them to generate the reference alignments and build the tree. These steps are flexible as you like. The reference alignments are recommended to contain outgroup(s) for foreign decontamination in PhyloAln and rooting tree. A detailed practice of phylogenomics using nuclear single-copy protein-coding genes can be seen here ([A practice using PhyloAln for phylogenomics](#a-practice-using-phyloaln-for-phylogenomics)). For other types of the data, such as non-protein-coding genes or genes with non-standard genetic codes, you can collect the reference sequences from [NCBI](https://www.ncbi.nlm.nih.gov/) or other places, and additionally adjust the options of alignseq.pl and PhyloAln.
+Follow the [phylogenomics practice](#a-practice-using-phyloaln-for-phylogenomics) to collect orthologs, align them and build a tree. For other genes, you can obtain sequences from [NCBI](https://www.ncbi.nlm.nih.gov/) and adjust the alignment type and genetic code in `alignseq.py` and PhyloAln.
 #### Does selection of the outgroup influence detection of foreign contamination? How can I choose an appropriate outgroup?
-Actually, in a specific reference alignment, selection of the outgroup have minimum impact on the results through our test (see [our article](https://doi.org/10.1093/molbev/msae150) for detail). Therefore, if you are not sure which species should be the outgroup, you can tentatively not defined the outgroup, and PhyloAln will acquiescently use the first sequences in the reference alignments as the outgroup (versions ≤ 1.0.0), or all the sequences in the alignments as the outgroups with all sequences as ingroups (versions ≥ 1.1.0).  
-But when preparing the reference alignments, it should be noticed that the evolutionary distance between the ingroups and the defined outgroup may have impact on detection of foreign contamination based on conservative score. The contamination from the species phylogenetically close to the reference species is relatively hard to be distinguished from the clean ingroup sequences, compared with the contamination from the species distinct from all the reference species, such as symbiotic bacteria of the target eukaryotic species. If the defined outgroup species is too divergent from the ingroups, a large amount of foreign contamination, especially those from species closer to the ingroups than the defined outgroup species, may not be detected and removed.   
-Consequently, it should be better that the users have priori knowledge of choosing the defined outgroup when constructing or obtaining the reference alignments. In most cases, the defined outgroup in PhyloAln is recommended to be from close or sister group of the monophyletic ingroup. If several outgroup species are used for phylogenetic reconstruction, you can input all these outgroups, or only the closest outgroup to PhyloAln (versions ≥ 1.1.0). Furthermore, you can set the ingroups in the versions ≥ 1.1.0. In addition, the sensitivity of detection can be manually adjusted by setting a weight coefficient, which is default as 0.9 (see `--outgroup_weight` in [parameters](#detailed-parameters) for detail). 
+Outgroup choice had little effect for a fixed alignment in [our tests](https://doi.org/10.1093/molbev/msae150). When choosing references, prefer the sister group of the ingroup. A distant outgroup can make it harder to detect contaminants closely related to the ingroup.
+
+Use `-u` for the closest outgroup or several outgroups and `--ingroup` to specify the ingroup. By default, all references serve as both groups. Lowering `--outgroup_weight` from its default of 0.9 relaxes the filter.
 #### The required memory is too large to run PhyloAln.
-By default of the versions ≤ 1.1.0, the step to prepare the sequences/reads is in parallel and thus memory-consuming, especially when the data is large. You can try adding the option `--low_mem` to use a low-memory but slower mode to prepare the sequences/reads. In addition, decompression of the ".gz"-ended files will spend some memory. You can also try decompressing the files manually and then running PhyloAln.  
-In the versions ≥ 1.2.0, the parallel and storage operations has been optimized and the paremeter `--low_mem` has been discarded. You can try run the commands using the new versions. However, in the new versions, the redundant reads will be merged when preparing the reads, which will also be exponentially memory-consuming if the data size is too large. In this case, you can control the memory by using `--merge_storage` (versions ≥ 1.2.1) or disable merging the redundant reads by `--merge_len 0`, at the potential cost of spending more time. In addition, if HMMER3 search uses too much storage spaces, you can try using MMseqs2 search through `-j mmseqs`.
+For HMMER or Infernal searches, lower `--merge_storage` to merge redundant reads in smaller batches or disable merging with `--merge_len 0`, at the potential cost of spending more time. You can also reduce `--parallel`.
 #### The positions of sites in the reference alignments are changed in the output alignments.
-When HMMER3 search, some non-conservative sites are deleted (e.g., gappy sites) or sometimes realigned. This has little impact on the downstream phylogenetic or evolutionary analyses. If you want to remain unchanged reference alignments or need special HMMER3 search, you can try utilizing the options `--hmmbuild_parameters` and `--hmmsearch_parameters` to control the parameters of HMMER3, or using MMseqs2 search through `-j mmseqs` and utilizing the options `--mmseqs_convertmsa_parameters`, `--mmseqs_msa2profile_parameters` and `--mmseqs_esearch_parameters` to control the parameters. For example, you can try adding the option `--hmmbuild_parameters ' --symfrac' '0'` to remain the gappy sites. It should be noticed that the parameters starting with '-' or '--' can only be parsed by adding space before it between a pair of quotation marks.
+With HMMER, some gappy sites can be omitted or realigned. To retain more sites, try `--hmmbuild_parameters ' --symfrac' 0`. For MMseqs2 protein alignments, try `--mmseqs_msa2profile_parameters ' --match-mode' 0` to follow the non-gap columns of the first sequence. For all `*_parameters` arguments, quote each option name with a leading space and give its value separately.
 #### How can I assemble the paired-end reads?
 PhyloAln does not have the method to specifically assemble the paired-end reads. It only mapped all the sequences/reads into the alignments and build a consensus in the assemble and/or output steps. You can input both two paired-end read files for a single source/species (see `-i` and `-c` in [parameters](#detailed-parameters) for detail). Furthermore, if you focus on the effect of assembly using paired-end reads, you can first merge them by other tools (e.g., [fastp](https://github.com/OpenGene/fastp)) and then input the merged read files with or without unpaired read files into PhyloAln.
 #### Can PhyloAln generate the alignments of multiple-copy genes for gene family analyses?
 Actually, we have designed options of this possibility. You can try it like this:
 ```
-PhyloAln -d reference_alignments_directory -c config.tsv -x alignment_file_name_suffix -o output_directory -p 20 -m codon -u outgroup -z all --overlap_len overlap_len --overlap_pident overlap_pident
+PhyloAln -d reference_alignments_directory -c config.tsv -x .fa -o output_directory -p 20 -m codon -u outgroup -z all --overlap_len 30 --overlap_pident 98
 ```
 `-z all` represents outputing all the assembled sequences instead of consensus of them. And you can adjust `--overlap_len` and `--overlap_pident` to find a best assembly for the genes.  
 If the target sequences you provided contain those complete gene sequences instead of reads and genomic sequences with introns, you can see [A practice using PhyloAln for gene family analysis](#a-practice-using-phyloaln-for-gene-family-analysis) and [Example commands for different data and common mode for easy use](#example-commands-for-different-data-and-common-mode-for-easy-use), and find the modes gene_xxx2xxx to help you.
