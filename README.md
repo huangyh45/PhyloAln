@@ -497,7 +497,8 @@ Written by Yu-Hao Huang (2023-2026) huangyh45@giz.gd.cn
 #### Limitations
 - PhyloAln aligns conserved sites covered by the reference. It ignores unmapped sites and cannot perform *de novo* assembly.
 - Prepare reference alignments and infer trees separately, as in the [phylogenomics practice](#a-practice-using-phyloaln-for-phylogenomics).
-- Run time and memory depend on the number and size of the references and targets.
+- Run time and memory depend on the number and size of the references and targets.  
+👀 PhyloAln2 is in the works — faster, leaner, and an attempt to usher in a new era of reference-based analyses.
 
 ### Auxiliary scripts for PhyloAln and phylogenetic analyses
 
